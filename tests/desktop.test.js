@@ -73,6 +73,14 @@ const until = async (f, ms = 8000) => { const e = Date.now() + ms; while (!f()) 
   A.forget('b'); B.once('offer', (o) => { shown = o.code; B.answer(o.id, true); }); t = await A.sendToPeer('b', [files.find((f) => f.size < 100)]); assert.equal(t.status, 'done', t.error); assert(t.code && A.pairs.b.key === B.pairs.a.key); console.log('ok forget and pair again');
   // Not enough room: refused before anything is sent.
   B.freeSpace = async () => 60e6; t = await A.sendToPeer('b', files); assert.equal(t.status, 'failed'); assert.match(t.error, /Not enough free space on Mac.*10 MB free/); assert.match(B.transfers[0].error, /Not enough/); delete B.freeSpace; assert(await B.freeSpace() > 1e6); console.log('ok space check:', t.error);
+  // A file edited after it was chosen is not sent half old, half new.
+  const ed = path.join(tmp, 'edit.txt'); fs.writeFileSync(ed, 'one'); const edf = await collect([ed]); fs.writeFileSync(ed, 'one two'); B.once('offer', (o) => B.answer(o.id, true)); t = await A.sendToPeer('b', edf); assert.equal(t.status, 'failed'); assert.match(t.error, /changed after you chose it/); console.log('ok changed file is refused');
+  // Many small files to several devices at once.
+  const many = path.join(tmp, 'many'); fs.mkdirSync(many); for (let i = 0; i < 1500; i++) fs.writeFileSync(path.join(many, 'n' + i), 'file ' + i); const mf = await collect([many]);
+  const R = []; for (let i = 0; i < 3; i++) { const e = new Engine({ id: 'r' + i, name: 'R' + i, os: 'linux', saveDir: path.join(tmp, 'r' + i) }); e.server = net.createServer({ highWaterMark: 1 << 20 }, (s) => e.incoming(s)); await new Promise((ok) => e.server.listen(0, '127.0.0.1', ok)); e.on('offer', (o) => { e.code = o.code; e.answer(o.id, true); }); R.push(e); }
+  const seen = setInterval(() => { for (const x of A.transfers) { const e = R.find((r) => r.name === x.peer); if (e && x.confirm && x.code === e.code) A.confirm(x.id); } }, 20);
+  for (const x of await Promise.all(R.map((e) => A.sendTo('127.0.0.1', e.server.address().port, e.name, mf)))) assert.equal(x.status, 'done', x.error); clearInterval(seen);
+  for (const e of R) { assert.equal(fs.readdirSync(path.join(e.saveDir, 'many')).length, 1500); assert.equal(fs.readFileSync(path.join(e.saveDir, 'many/n777'), 'utf8'), 'file 777'); e.server.close(); } console.log('ok 1500 small files to 3 devices at once');
   // A sender that changes its mind about the list after it was accepted.
   B.once('offer', (o) => B.answer(o.id, true)); const lie = files.slice(); p = A.sendTo('127.0.0.1', B.port, 'Mac', lie, 'b'); lie.push({ name: 'extra', size: 5, path: big }); t = await p; assert.notEqual(t.status, 'done'); console.log('ok changed list is refused');
 

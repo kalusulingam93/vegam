@@ -1,15 +1,14 @@
 <resources>
     <string name="app_name">Vegam</string>
-    <color name="brand">#5A0E2C</color>
-    <color name="page">#F3EFF3</color>
-    <style name="App" parent="@android:style/Theme.DeviceDefault.DayNight">
+    <color name="brand">#008F75</color>
+    <color name="page">#33362F</color>
+    <style name="App" parent="@android:style/Theme.DeviceDefault">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionBar">false</item>
-        <item name="android:statusBarColor">@color/brand</item>
+        <item name="android:statusBarColor">@color/page</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:navigationBarColor">@color/page</item>
-        <item name="android:windowLightNavigationBar">@bool/light</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowBackground">@color/page</item>
     </style>
-    <bool name="light">true</bool>
 </resources>

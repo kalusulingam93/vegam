@@ -28,10 +28,17 @@ Neenga build panna file-ku mattum indha warning-a thaandunga.
 
 1. Rendu device-layum Vegam open pannunga. Ore Wi-Fi-la irukkanum. Wi-Fi illana oru phone-la hotspot on panni, matha device-a adhula connect pannunga.
 2. File choose pannunga, device peru mela tap pannunga.
-3. Rendu screen-layum **ore 6-digit code** irukkaa paathu **Accept** pannunga.
+3. **Mudhal murai mattum:** rendu screen-layum **ore 6-digit code** irukkaa paarunga. Vaangura device-la **Accept**, anuppura device-la **Yes, same code**. Code vera-na Cancel pannunga.
+   Adhukku apparam andha device **trusted**; code varaadhu, Accept mattum podhum.
 4. Files **Downloads > Vegam** folder-la irukkum.
 
-**Device theriyalana:** VPN off pannunga. Office, college, hotel Wi-Fi-la device-to-device block irukkalaam; hotspot use pannunga. Illana matha device-la theriyura address-a **Add by address**-la type pannunga.
+**Device theriyalana:** VPN off pannunga. Office, college, hotel Wi-Fi-la device-to-device block irukkalaam; hotspot use pannunga. Illana matha device-la theriyura address-a **Not in the list?**-la type pannunga.
+
+**Ella device-kkum:** rendukku mela device irundha **Send to all** varum.
+
+**Trusted device-a eduka:** mela unga device peru-a tap panni **Forget** pannunga.
+
+**Version:** rendu device-layum ore pudhu version (1.2+) irukkanum. Pazhaya version-oda pudhusu pesaadhu.
 
 **Connection cut aana:** 2 nimishathukku thaanaave marupadi connect aagi, vitta edathula irundhu thodarum. Adhukku apparam-na **Send again** tap pannunga.
 
@@ -39,11 +46,11 @@ Neenga build panna file-ku mattum indha warning-a thaandunga.
 
 **Speed-ku:** 5 GHz Wi-Fi illa 5 GHz hotspot use pannunga.
 
-## 4. Version 1-la illaadhadhu
+## 4. Ippo illaadhadhu
 
 - Android-la irundhu full folder anuppa mudiyaadhu; files anuppalaam. Folder vaanga mudiyum.
 - iPhone, iPad.
 
 ## Developers
 
-`desktop/engine.js` and `android/.../core/` implement the same protocol: UDP 47800 discovery, TCP 47801 transfer, P-256 ECDH with a commit-then-reveal 6-digit code, AES-256-GCM frames. It uses standard primitives but has not had an independent security review.
+`desktop/engine.js` and `android/.../core/` implement the same protocol: UDP 47800 discovery, TCP 47801 transfer, P-256 ECDH with a commit-then-reveal 6-digit code, AES-256-GCM frames. After both people confirm the code once, each side keeps a shared key and proves it on every later connection. Icons are generated from `brand/icon.svg` by `tools/icon.py`. It uses standard primitives but has not had an independent security review.

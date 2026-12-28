@@ -226,7 +226,6 @@ class Engine extends EventEmitter {
   async start() {
     this.loadJournal();
     try { this.pairs = JSON.parse(fs.readFileSync(this.pairsFile, 'utf8')) || {}; } catch {}
-    try { this.pairs = JSON.parse(fs.readFileSync(this.pairsFile, 'utf8')) || {}; } catch {}
     this.server = net.createServer({ highWaterMark: CHUNK }, (s) => this.incoming(s));
     const listen = (port) => new Promise((ok, bad) => {
       this.server.once('error', bad);
@@ -538,6 +537,9 @@ class Engine extends EventEmitter {
         if (!left) continue;
         const fh = await fs.promises.open(files[i].path, 'r');
         try {
+          // A file edited since it was chosen would arrive cut short, or as a mix of old and new.
+          const st = await fh.stat();
+          if (st.size !== files[i].size || (files[i].mtime && Math.floor(st.mtimeMs) !== files[i].mtime)) throw new Error(`“${files[i].name}” changed after you chose it. Choose it again.`);
           for (let pos = off; left > 0;) {
             if (Engine.finished(t)) throw new Error('Cancelled');
             const { bytesRead } = await fh.read(buf, 0, Math.min(CHUNK, left), pos);
@@ -605,7 +607,9 @@ class Engine extends EventEmitter {
         const have = Math.min(total, await this.stored(batch));
         const coming = this.transfers.filter((x) => x.dir === 'receive' && !Engine.finished(x)).reduce((a, x) => a + x.total - x.bytes, 0);
         const free = await this.freeSpace().catch(() => Infinity) - coming;
-        if (total - have > free - SPARE) {
+        const short = total - have > free - SPARE;
+        // A Mac frees more space by itself when needed, so there the person decides.
+        if (short && process.platform !== 'darwin') {
           await refuse('space', trusted ? { need: total - have, free: Math.max(0, free - SPARE) } : {});
           const f = this.newTransfer('receive', peer, null);
           Object.assign(f, { total, files: count });
@@ -613,7 +617,7 @@ class Engine extends EventEmitter {
           return;
         }
         const names = Array.isArray(o.names) ? o.names.slice(0, 5).map((n) => safeParts(n).join('/')) : [];
-        const ok = await this.ask(link, { peer, os, code: trusted ? '' : code, trusted, warn: !trusted && !!key, files: count, total, have, names });
+        const ok = await this.ask(link, { peer, os, code: trusted ? '' : code, trusted, warn: !trusted && !!key, files: count, total, have, names, low: short ? Math.max(0, free) : -1 });
         if (link.dead || link.ended) return;
         if (!ok) { await refuse(); return; }
         for (const x of this.sessions.filter((y) => y.batch === batch)) { clearTimeout(x.timer); if (x.status === 'live') this.finish(x.t, 'cancelled'); }
@@ -669,7 +673,9 @@ class Engine extends EventEmitter {
           left -= m.body.length;
           this.progress(t, m.body.length);
         }
+        const saved = (await fh.stat()).size;
         await fh.close(); fh = null;
+        if (saved !== files[i].size) throw new Error(`Could not save “${t.current}”`);
         fs.renameSync(j.part, uniquePath(want)); // in one step, so two transfers cannot pick the same name
         j.part = null; j.i = i + 1; j.done = (j.done || 0) + files[i].size;
       }

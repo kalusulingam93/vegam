@@ -19,6 +19,7 @@ import android.os.Environment;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
+import android.os.StatFs;
 import android.provider.MediaStore;
 import android.webkit.MimeTypeMap;
 
@@ -32,7 +33,7 @@ import app.vegam.core.Engine;
 /** Keeps the engine alive while the app is in the background. */
 public class ShareService extends Service implements Engine.Host {
     static final String STOP = "app.vegam.STOP";
-    private static final int NOTE_READY = 1, NOTE_OFFER = 2;
+    private static final int NOTE_READY = 1, NOTE_OFFER = 2, NOTE_DONE = 3;
 
     static volatile Engine engine;
     static volatile Runnable listener;
@@ -49,6 +50,12 @@ public class ShareService extends Service implements Engine.Host {
         return prefs(c).getString("name", m.length() > 40 ? m.substring(0, 40) : m);
     }
 
+    static void clearNotes(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        nm.cancel(NOTE_OFFER);
+        nm.cancel(NOTE_DONE);
+    }
+
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override public void onCreate() {
@@ -59,6 +66,7 @@ public class ShareService extends Service implements Engine.Host {
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, ShareService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, "ready")
                 .setSmallIcon(R.drawable.ic_note)
+                .setColor(getColor(R.color.brand))
                 .setContentTitle("Vegam is on")
                 .setContentText("Nearby devices can send you files.")
                 .setContentIntent(openApp())
@@ -141,6 +149,7 @@ public class ShareService extends Service implements Engine.Host {
         if (MainActivity.visible) return;
         Notification n = new Notification.Builder(this, "offer")
                 .setSmallIcon(R.drawable.ic_note)
+                .setColor(getColor(R.color.brand))
                 .setContentTitle(peer + " wants to send files")
                 .setContentText("Tap to accept or decline.")
                 .setContentIntent(openApp())
@@ -149,6 +158,27 @@ public class ShareService extends Service implements Engine.Host {
                 .build();
         getSystemService(NotificationManager.class).notify(NOTE_OFFER, n);
     }
+
+    @Override public void onReceived(String peer, int files, boolean ok) {
+        if (MainActivity.visible) return;
+        Notification n = new Notification.Builder(this, "offer")
+                .setSmallIcon(R.drawable.ic_note)
+                .setColor(getColor(R.color.brand))
+                .setContentTitle(ok ? "Files received" : "Files not received")
+                .setContentText(ok ? (files == 1 ? "1 file" : files + " files") + " from " + peer + ". Saved in Download, Vegam." : "From " + peer + ". Open Vegam to see why.")
+                .setContentIntent(openApp())
+                .setAutoCancel(true)
+                .build();
+        getSystemService(NotificationManager.class).notify(NOTE_DONE, n);
+    }
+
+    @Override public long freeSpace() {
+        try { return new StatFs(Environment.getExternalStorageDirectory().getPath()).getAvailableBytes(); }
+        catch (RuntimeException e) { return Long.MAX_VALUE; }
+    }
+
+    @Override public String loadPairs() { return prefs(this).getString("trusted", "{}"); }
+    @Override public void savePairs(String json) { prefs(this).edit().putString("trusted", json).apply(); }
 
     @Override public Engine.Sink create(String[] parts, long size) throws Exception {
         StringBuilder dir = new StringBuilder(Environment.DIRECTORY_DOWNLOADS + "/Vegam");

@@ -6,6 +6,7 @@ import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.net.Uri;
@@ -52,6 +53,10 @@ public class MainActivity extends Activity {
         @Override public long size() { return size; }
         @Override public long modified() { return modified; }
         @Override public InputStream open() throws Exception {
+            // A file edited since it was chosen would arrive cut short, or as a mix of old and new.
+            try (AssetFileDescriptor f = getApplicationContext().getContentResolver().openAssetFileDescriptor(uri, "r")) {
+                if (f != null && f.getLength() >= 0 && f.getLength() != size) throw new java.io.IOException("“" + name + "” changed after you chose it. Choose it again.");
+            }
             InputStream in = getApplicationContext().getContentResolver().openInputStream(uri);
             if (in == null) throw new FileNotFoundException();
             return in;
@@ -64,6 +69,7 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowContentAccess(false);
+        web.getSettings().setTextZoom(Math.min(130, web.getSettings().getTextZoom()));
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -81,6 +87,7 @@ public class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         visible = true;
+        ShareService.clearNotes(this);
         ShareService.listener = () -> ui.post(this::push);
         startForegroundService(new Intent(this, ShareService.class));
         push();
@@ -98,7 +105,10 @@ public class MainActivity extends Activity {
     }
 
     // Leaving with Back keeps the screen alive, because Android ties access to the chosen files to it.
-    @Override public void onBackPressed() { moveTaskToBack(true); }
+    @SuppressLint("MissingSuperCall")
+    @Override public void onBackPressed() {
+        web.evaluateJavascript("vegamBack()", r -> { if (!"true".equals(r)) moveTaskToBack(true); });
+    }
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
@@ -190,12 +200,18 @@ public class MainActivity extends Activity {
             for (Picked p : picked) total += p.size;
             String name = picked.isEmpty() ? "" : picked.get(0).name + (picked.size() > 1 ? " and " + (picked.size() - 1) + " more" : "");
             if (!notice.isEmpty()) s.put("notice", notice);
+            s.put("version", version());
             s.put("picked", new JSONObject().put("count", picked.size()).put("size", total).put("name", name));
             // These two are valid in JSON but end a line in older JavaScript.
             return s.toString().replace("\u2028", " ").replace("\u2029", " ");
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private String version() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (PackageManager.NameNotFoundException e) { return ""; }
     }
 
     private final class Bridge {
@@ -210,6 +226,11 @@ public class MainActivity extends Activity {
             return;
         }
         if (cmd.equals("clearPicked")) { picked = new ArrayList<>(); notice = ""; push(); return; }
+        if (cmd.equals("mail")) {
+            try { startActivity(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:connect.kalas@gmail.com?subject=Vegam"))); }
+            catch (ActivityNotFoundException e) { notice = "No mail app found. Write to connect.kalas@gmail.com."; push(); }
+            return;
+        }
         if (cmd.equals("open")) {
             try { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); }
             catch (ActivityNotFoundException e) { notice = "Open the Files app and look in Download, then Vegam."; push(); }
@@ -220,6 +241,9 @@ public class MainActivity extends Activity {
         switch (cmd) {
             case "send": if (!picked.isEmpty()) e.sendToPeer(arg, picked); break;
             case "sendAddr": if (!picked.isEmpty()) e.sendToAddress(arg, picked); break;
+            case "sendAll": if (!picked.isEmpty()) e.sendToAll(picked); break;
+            case "confirm": e.confirm(arg); break;
+            case "forget": e.forget(arg); break;
             case "accept": e.answer(arg, true); break;
             case "decline": e.answer(arg, false); break;
             case "cancel": e.cancel(arg); break;

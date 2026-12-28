@@ -1013,6 +1013,7 @@ public final class Engine {
                     progress(t, got);
                 }
                 sink.out().close();
+                if (host.partSize(sink.token()) != f.getLong("size")) throw new IOException("Could not save “" + t.current + "”");
                 sink.commit();
                 sink = null;
                 synchronized (this) { j.put("part", "").put("i", i + 1).put("done", j.optLong("done") + f.getLong("size")); }
@@ -1066,7 +1067,7 @@ public final class Engine {
     static String[] safeParts(String raw) {
         List<String> r = new ArrayList<>();
         for (String p : raw.split("[\\\\/]+")) {
-            String s = p.replaceAll("[\\u0000-\\u001f\\u007f<>:\"|?*\\u202a-\\u202e\\u2066-\\u2069]", "_").replaceAll("[. ]+$", "").trim();
+            String s = java.text.Normalizer.normalize(p, java.text.Normalizer.Form.NFC).replaceAll("[\\u0000-\\u001f\\u007f<>:\"|?*\\u202a-\\u202e\\u2066-\\u2069]", "_").replaceAll("[. ]+$", "").trim();
             if (s.getBytes(StandardCharsets.UTF_8).length > 200) {
                 int dot = s.lastIndexOf('.');
                 String ext = dot > 0 ? cut(s.substring(dot), 20) : "";

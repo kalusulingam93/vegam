@@ -25,6 +25,7 @@ function push() {
     if (!win || win.isDestroyed()) return;
     const s = engine.state();
     s.notice = notice || s.notice;
+    s.version = app.getVersion();
     s.picked = { count: picked.length, size: picked.reduce((a, f) => a + f.size, 0), name: pickedName, note: pickedNote, zipping };
     win.webContents.send('state', s);
   }, 60);
@@ -63,6 +64,10 @@ const commands = {
   clearPicked: () => { job++; zipping = ''; picked = []; notice = ''; push(); },
   send: (id) => picked.length && engine.sendToPeer(id, picked),
   sendAddr: (a) => picked.length && engine.sendTo(a, TCP_PORT, a, picked),
+  sendAll: () => picked.length && engine.sendToAll(picked),
+  confirm: (id) => engine.confirm(id),
+  forget: (id) => engine.forget(id),
+  mail: () => shell.openExternal('mailto:connect.kalas@gmail.com?subject=Vegam'),
   accept: (id) => engine.answer(id, true),
   decline: (id) => engine.answer(id, false),
   cancel: (id) => engine.cancel(id),
@@ -74,12 +79,17 @@ const commands = {
 
 function openWindow() {
   win = new BrowserWindow({
-    width: 940, height: 640, minWidth: 380, minHeight: 520, title: 'Vegam', autoHideMenuBar: true,
-    backgroundColor: '#5a0e2c', ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 20 } } : {}),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+    width: 980, height: 680, minWidth: 380, minHeight: 520, title: 'Vegam', autoHideMenuBar: true,
+    backgroundColor: '#33362f', ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 20 } } : {}),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.on('close', (e) => {
+    if (quitting || !engine.active()) return;
+    const r = dialog.showMessageBoxSync(win, { type: 'question', message: 'Files are still moving', detail: 'If you quit now, the transfer stops. Send it again later and it continues from there.', buttons: ['Keep going', 'Quit'], defaultId: 0, cancelId: 0 });
+    if (r === 0) e.preventDefault();
+  });
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
 }
 
@@ -91,16 +101,18 @@ else {
     app.setAppUserModelId('app.vegam');
     const c = config();
     save(c);
-    engine = new Engine({ ...c, os: { darwin: 'mac', win32: 'windows' }[process.platform] || 'linux', saveDir: path.join(app.getPath('downloads'), 'Vegam'), stateFile: path.join(app.getPath('userData'), 'unfinished.json') });
+    engine = new Engine({ ...c, os: { darwin: 'mac', win32: 'windows' }[process.platform] || 'linux', saveDir: path.join(app.getPath('downloads'), 'Vegam'), stateFile: path.join(app.getPath('userData'), 'unfinished.json'), pairsFile: path.join(app.getPath('userData'), 'trusted.json') });
     cleanZips();
     engine.on('state', push);
-    engine.on('offer', (o) => {
-      if (!win || win.isFocused()) return;
+    const tell = (title, body) => {
+      if (!win || win.isDestroyed() || win.isFocused()) return;
       win.flashFrame(true);
-      const n = new Notification({ title: `${o.peer} wants to send files`, body: 'Open Vegam to accept or decline.' });
+      const n = new Notification({ title, body });
       n.on('click', () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); });
       n.show();
-    });
+    };
+    engine.on('offer', (o) => tell(`${o.peer} wants to send files`, 'Open Vegam to accept or decline.'));
+    engine.on('finished', (t) => tell(t.status === 'done' ? 'Files received' : 'Files not received', t.status === 'done' ? `${t.files === 1 ? '1 file' : `${t.files} files`} from ${t.peer}. Saved in Downloads, Vegam.` : t.error));
     ipcMain.on('cmd', (_e, name, arg) => { if (Object.hasOwn(commands, name)) commands[name](arg); });
     ipcMain.on('drop', (_e, paths) => choose(paths));
     await engine.start();
