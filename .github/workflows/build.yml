@@ -34,7 +34,7 @@ jobs:
       - name: Self-test (information only)
         continue-on-error: true
         timeout-minutes: 3
-        run: node tests/desktop.test.js
+        run: node tests/zip.test.js && node tests/desktop.test.js
       - name: Build installer
         working-directory: desktop
         run: |
@@ -51,7 +51,7 @@ jobs:
       - name: Self-test (information only)
         continue-on-error: true
         timeout-minutes: 3
-        run: node tests/desktop.test.js
+        run: node tests/zip.test.js && node tests/desktop.test.js
       - name: Build disk images
         working-directory: desktop
         run: |

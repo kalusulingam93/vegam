@@ -16,7 +16,9 @@ const MAX_FRAME = 8 * 1024 * 1024;
 const MAX_FILES = 20000;
 const HANDSHAKE_MS = 10000;
 const DECISION_MS = 150000;
-const IDLE_MS = 30000;
+const IDLE_MS = 15000;
+const RETRY_MS = 120000; // how long a cut transfer keeps trying to reconnect by itself
+const KEEP_MS = 3 * 24 * 3600 * 1000; // how long unfinished files are kept for a later try
 const PEER_TTL = 10000;
 
 const sha256 = (...parts) => {
@@ -26,10 +28,15 @@ const sha256 = (...parts) => {
 };
 const hmac = (key, data) => crypto.createHmac('sha256', key).update(data).digest();
 
+// A dropped connection, as opposed to a problem with a file: worth trying again.
+const netErr = (m) => Object.assign(new Error(m), { net: true });
+const b64 = (b) => b.toString('base64');
+
 function deriveKeys(shared, commit, pubR, nonceR, pubS, nonceS) {
-  const prk = hmac(sha256(commit, pubR, nonceR, pubS, nonceS), shared);
+  const th = sha256(commit, pubR, nonceR, pubS, nonceS);
+  const prk = hmac(th, shared);
   const n = hmac(prk, 'sas').readUInt32BE(0) % 1000000;
-  return { s2r: hmac(prk, 's2r'), r2s: hmac(prk, 'r2s'), code: String(n).padStart(6, '0') };
+  return { th, resume: hmac(prk, 'resume'), s2r: hmac(prk, 's2r'), r2s: hmac(prk, 'r2s'), code: String(n).padStart(6, '0') };
 }
 
 class Link {
@@ -39,8 +46,8 @@ class Link {
     this.waiters = new Set();
     sock.setNoDelay(true);
     const wake = () => { for (const w of [...this.waiters]) w(); };
-    const die = (e) => { if (!this.dead) this.dead = e || new Error('Connection closed'); wake(); };
-    sock.on('error', () => die(new Error('Connection lost')));
+    const die = (e) => { if (!this.dead) this.dead = e || netErr('Connection lost'); wake(); };
+    sock.on('error', () => die(netErr('Connection lost')));
     sock.on('close', () => die());
     sock.on('end', () => { this.ended = true; wake(); });
     sock.on('readable', wake);
@@ -52,7 +59,7 @@ class Link {
       const done = () => { clearTimeout(t); this.waiters.delete(done); resolve(); };
       const t = setTimeout(() => {
         this.waiters.delete(done);
-        reject(new Error('The other device stopped responding'));
+        reject(netErr('The other device stopped responding'));
       }, ms);
       this.waiters.add(done);
     });
@@ -62,7 +69,7 @@ class Link {
     for (;;) {
       const b = this.sock.read(n);
       if (b && b.length === n) return b;
-      if (b || this.ended || this.dead) throw this.dead || new Error('Connection closed');
+      if (b || this.ended || this.dead) throw this.dead || netErr('Connection lost');
       await this.event(ms);
     }
   }
@@ -115,6 +122,8 @@ class Link {
     return JSON.parse(m.body.toString('utf8'));
   }
   close() { this.sock.destroy(); }
+  // Lets the last message leave before hanging up.
+  finish() { this.sock.end(); setTimeout(() => this.close(), 1500).unref(); }
 }
 
 // The sender commits to its key before seeing the receiver's, so an attacker in the
@@ -131,6 +140,7 @@ async function handshakeSender(link) {
   await link.writeRaw(Buffer.from(JSON.stringify({ pub: pub.toString('base64'), nonce: nonce.toString('base64') })));
   const k = deriveKeys(ec.computeSecret(rp), commit, rp, rn, pub, nonce);
   link.secure(k.s2r, k.r2s);
+  Object.assign(link, { th: k.th, resumeKey: k.resume });
   return k.code;
 }
 
@@ -148,6 +158,7 @@ async function handshakeReceiver(link, h) {
   if (sp.length !== 65 || sn.length !== 32 || !sha256(sp, sn).equals(commit)) throw new Error('Security check failed');
   const k = deriveKeys(ec.computeSecret(sp), commit, pub, nonce, sp, sn);
   link.secure(k.r2s, k.s2r);
+  Object.assign(link, { th: k.th, resumeKey: k.resume });
   return k.code;
 }
 
@@ -189,9 +200,11 @@ const onNet = (ip, i) => ip.split('.').map((x, k) => x & i.mask[k]).join('.') ==
 const isIp = (s) => typeof s === 'string' && net.isIPv4(s);
 
 class Engine extends EventEmitter {
-  constructor({ id, name, os: osName, saveDir }) {
+  constructor({ id, name, os: osName, saveDir, stateFile }) {
     super();
-    Object.assign(this, { id, name, osName, saveDir });
+    Object.assign(this, { id, name, osName, saveDir, stateFile });
+    this.sessions = []; // recent incoming transfers, so a cut one can continue without asking again
+    this.journal = {}; // unfinished incoming transfers, kept across restarts
     this.peers = new Map();
     this.transfers = [];
     this.offer = null;
@@ -202,6 +215,7 @@ class Engine extends EventEmitter {
   }
 
   async start() {
+    this.loadJournal();
     this.server = net.createServer({ highWaterMark: CHUNK }, (s) => this.incoming(s));
     const listen = (port) => new Promise((ok, bad) => {
       this.server.once('error', bad);
@@ -220,6 +234,23 @@ class Engine extends EventEmitter {
     });
     this.timer = setInterval(() => this.tick(), 2500);
     this.tick();
+  }
+
+  loadJournal() {
+    try { this.journal = JSON.parse(fs.readFileSync(this.stateFile, 'utf8')) || {}; } catch { this.journal = {}; }
+    for (const [k, j] of Object.entries(this.journal)) if (!(Date.now() - j.ts < KEEP_MS)) this.discard(k);
+  }
+  saveJournal(now) {
+    if (!this.stateFile) return;
+    const write = () => { this.saving = null; try { fs.writeFileSync(this.stateFile, JSON.stringify(this.journal)); } catch {} };
+    if (now) { clearTimeout(this.saving); write(); } else if (!this.saving) this.saving = setTimeout(write, 1000);
+  }
+  discard(key) {
+    const j = this.journal[key];
+    if (!j) return;
+    delete this.journal[key];
+    if (j.part) fs.promises.unlink(j.part).catch(() => {});
+    this.saveJournal(true);
   }
 
   packet(kind, extra) {
@@ -260,14 +291,14 @@ class Engine extends EventEmitter {
     return {
       self: { name: this.name, os: this.osName, ips: interfaces().map((i) => i.ip), port: this.port, saveDir: this.saveDir },
       peers: [...this.peers.values()].map(({ id, name, os: o, addr }) => ({ id, name, os: o, addr })).sort((a, b) => a.name.localeCompare(b.name)),
-      transfers: this.transfers.map(({ link, ...t }) => t),
+      transfers: this.transfers.map((t) => ({ ...Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'link' && k[0] !== '_')), again: !!t._files && ['failed', 'declined', 'cancelled'].includes(t.status) })),
       offer: this.offer && this.offer.view,
       notice: this.notice,
     };
   }
 
   newTransfer(dir, peer, link) {
-    const t = { id: String(++this.seq), dir, peer, status: 'connecting', code: '', bytes: 0, total: 0, files: 0, fileIndex: 0, current: '', speed: 0, error: '', link };
+    const t = { id: String(++this.seq), dir, peer, status: 'connecting', code: '', bytes: 0, total: 0, files: 0, fileIndex: 0, current: '', speed: 0, secs: 0, error: '', link };
     this.transfers.unshift(t);
     this.transfers = this.transfers.filter((x, i) => i < 30 || !Engine.finished(x));
     return t;
@@ -275,8 +306,10 @@ class Engine extends EventEmitter {
   static finished(t) { return ['done', 'failed', 'declined', 'cancelled'].includes(t.status); }
   progress(t, n) {
     t.bytes += n;
+    t._moved = (t._moved || 0) + n;
     const now = Date.now();
-    if (!t._t) { t._t = t._start = now; t._b = t.bytes; }
+    if (!t._start) t._start = now;
+    if (!t._t) { t._t = now; t._b = t.bytes; }
     if (now - t._t >= 400) {
       const inst = (t.bytes - t._b) * 1000 / (now - t._t);
       t.speed = t.speed ? t.speed * 0.6 + inst * 0.4 : inst;
@@ -286,7 +319,10 @@ class Engine extends EventEmitter {
   }
   finish(t, status, error = '') {
     if (Engine.finished(t)) return;
-    if (status === 'done' && t._start) t.speed = t.total * 1000 / Math.max(1, Date.now() - t._start);
+    if (status === 'done' && t._start) {
+      t.secs = Math.max(1, Date.now() - t._start) / 1000;
+      t.speed = t._moved / t.secs;
+    }
     t.status = status; t.error = error;
     this.changed();
   }
@@ -294,8 +330,22 @@ class Engine extends EventEmitter {
   cancel(id) {
     const t = this.transfers.find((x) => x.id === id);
     if (!t || Engine.finished(t)) return;
+    const was = t.status;
     this.finish(t, 'cancelled');
-    if (t.link) t.link.close();
+    if (t._session) { t._session.status = 'cancelled'; this.discard(t._session.batch); }
+    if (t._wake) t._wake();
+    const link = t.link;
+    if (!link) return;
+    // Mid-send, the send loop first tells the other side; this is the fallback if it is stuck.
+    if (t.dir === 'send' && was === 'active') setTimeout(() => link.close(), 1500).unref();
+    else link.close();
+  }
+  again(id) {
+    const t = this.transfers.find((x) => x.id === id);
+    if (!t || !t._files || !Engine.finished(t)) return;
+    this.transfers = this.transfers.filter((x) => x !== t);
+    const p = this.peers.get(t._peerId);
+    return this.sendTo(p ? p.addrs : t._addrs, p ? p.port : t._port, t.peer, t._files, t._peerId);
   }
   clearFinished() { this.transfers = this.transfers.filter((t) => !Engine.finished(t)); this.changed(); }
 
@@ -361,52 +411,88 @@ class Engine extends EventEmitter {
       }
     }
     if (process.platform === 'darwin' && tried.some((x) => /EHOSTUNREACH|EPERM|EACCES/.test(x))) {
-      throw new Error(`This Mac is blocking Vegam. In System Settings > Privacy & Security > Local Network, turn Vegam off and on again, then quit and reopen Vegam. (${tried.join(', ')})`);
+      throw netErr(`This Mac is blocking Vegam. In System Settings > Privacy & Security > Local Network, turn Vegam off and on again, then quit and reopen Vegam. (${tried.join(', ')})`);
     }
-    throw new Error(`Could not connect. Check that Vegam is open on the other device, both are on the same Wi-Fi, and no VPN is on. (${tried.join(', ')})`);
+    throw netErr(`Could not connect. Check that Vegam is open on the other device, both are on the same Wi-Fi, and no VPN is on. (${tried.join(', ')})`);
   }
 
   async sendTo(addrs, port, peerName, files, peerId) {
     const t = this.newTransfer('send', peerName, null);
+    Object.assign(t, { _files: files, _peerId: peerId, _addrs: [].concat(addrs), _port: port });
     t.files = files.length;
     t.total = files.reduce((a, f) => a + f.size, 0);
-    let link = null;
     this.changed();
-    try {
-      link = await this.connectTo([].concat(addrs), port, peerId, t);
-      t.code = await handshakeSender(link);
-      await link.sendJson({ id: this.id, name: this.name, os: this.osName, files: files.map((f) => ({ name: f.name, size: f.size })) });
-      if (!Engine.finished(t)) t.status = 'waiting';
-      this.changed();
-      const a = await link.recvJson(DECISION_MS);
-      if (!a.accept) {
-        this.finish(t, a.reason === 'busy' ? 'failed' : 'declined', a.reason === 'busy' ? 'The other device is busy. Try again.' : '');
-        return t;
+    let giveUp = 0;
+    while (!Engine.finished(t)) {
+      const before = t._moved || 0;
+      try {
+        await this.attempt(t);
+      } catch (e) {
+        if (Engine.finished(t)) break;
+        if ((t._moved || 0) > before || !giveUp) giveUp = Date.now() + RETRY_MS;
+        if (!e.net || !t._key || Date.now() > giveUp) { this.finish(t, 'failed', friendly(e)); break; }
+        t.status = 'paused'; t.speed = 0; t._t = 0;
+        this.changed();
+        await new Promise((r) => { t._wake = r; setTimeout(r, 2000); });
       }
+    }
+    return t;
+  }
+
+  // One connection's worth of sending. t._key proves to the receiver that this continues an accepted transfer.
+  async attempt(t) {
+    const files = t._files, p = this.peers.get(t._peerId);
+    let link = null, ask = null;
+    try {
+      link = await this.connectTo(p ? p.addrs : t._addrs, p ? p.port : t._port, t._peerId, t);
+      const code = await handshakeSender(link);
+      const offer = { id: this.id, name: this.name, os: this.osName, resume: 1, files: files.map((f) => ({ name: f.name, size: f.size, m: f.mtime || 0 })) };
+      if (t._key) offer.proof = b64(hmac(t._key, link.th));
+      await link.sendJson(offer);
+      const show = () => { if (!Engine.finished(t)) { t.code = code; t.status = 'waiting'; this.changed(); } };
+      if (t._key) ask = setTimeout(show, 2500); else show();
+      const a = await link.recvJson(DECISION_MS);
+      clearTimeout(ask);
+      if (!a.accept) {
+        const why = { busy: ['failed', 'The other device is busy. Try again.'], cancelled: ['cancelled', 'Cancelled on the other device'], failed: ['failed', 'The other device could not save the files'] }[a.reason] || ['declined', ''];
+        this.finish(t, ...why);
+        return;
+      }
+      if (a.complete) { t.bytes = t.total; this.finish(t, 'done'); return; }
+      t._key = a.r ? link.resumeKey : null;
+      let { i, off } = a.from || { i: 0, off: 0 };
+      if (!Number.isInteger(i) || i < 0 || i > files.length || !Number.isSafeInteger(off) || off < 0 || off > (i < files.length ? files[i].size : 0)) throw new Error('Unexpected data from the other device');
+      t.bytes = files.slice(0, i).reduce((x, f) => x + f.size, 0) + off;
       if (!Engine.finished(t)) t.status = 'active';
+      t._t = 0;
+      this.changed();
       const buf = Buffer.allocUnsafe(CHUNK);
-      for (let i = 0; i < files.length; i++) {
+      for (; i < files.length; i++, off = 0) {
         t.fileIndex = i + 1; t.current = files[i].name;
-        let left = files[i].size;
+        let left = files[i].size - off;
         if (!left) continue;
         const fh = await fs.promises.open(files[i].path, 'r');
         try {
-          while (left > 0) {
-            const { bytesRead } = await fh.read(buf, 0, Math.min(CHUNK, left), null);
+          for (let pos = off; left > 0;) {
+            if (Engine.finished(t)) throw new Error('Cancelled');
+            const { bytesRead } = await fh.read(buf, 0, Math.min(CHUNK, left), pos);
             if (!bytesRead) throw new Error(`“${files[i].name}” changed while sending`);
             await link.send(1, buf.subarray(0, bytesRead));
-            left -= bytesRead;
+            left -= bytesRead; pos += bytesRead;
             this.progress(t, bytesRead);
           }
         } finally { await fh.close(); }
       }
-      const d = await link.recvJson(DECISION_MS);
+      const d = await link.recvJson(60000);
       if (!d.done) throw new Error('The other device could not save the files');
       this.finish(t, 'done');
     } catch (e) {
-      this.finish(t, 'failed', friendly(e));
-    } finally { if (link) link.close(); }
-    return t;
+      if (link && !link.dead && !e.net && t._key) await link.sendJson({ cancel: true }).catch(() => {});
+      throw e;
+    } finally {
+      clearTimeout(ask);
+      if (link) link.finish();
+    }
   }
 
   async incoming(sock) {
@@ -423,8 +509,7 @@ class Engine extends EventEmitter {
   }
 
   async receive(link, hello) {
-    const sock = link.sock;
-    let t = null, part = null, fh = null;
+    let t = null, ses = null, fh = null, batch = '', release = () => {};
     try {
       const code = await handshakeReceiver(link, hello || await readHello(link));
       const o = await link.recvJson(HANDSHAKE_MS);
@@ -433,52 +518,115 @@ class Engine extends EventEmitter {
           !files.every((f) => f && typeof f.name === 'string' && Number.isSafeInteger(f.size) && f.size >= 0)) {
         throw new Error('Unexpected data from the other device');
       }
-      if (this.offer) { await link.sendJson({ accept: false, reason: 'busy' }); sock.end(); return; }
-      const peer = String(o.name || 'Device').slice(0, 40);
+      const refuse = async (reason) => { await link.sendJson({ accept: false, reason }); link.finish(); };
       const total = files.reduce((a, f) => a + f.size, 0);
-      const ok = await this.ask(link, { peer, os: String(o.os || '').slice(0, 12), code, files: files.length, total, names: files.slice(0, 5).map((f) => safeParts(f.name).join('/')) });
-      if (link.dead || link.ended) return;
-      if (!ok) { await link.sendJson({ accept: false }); sock.end(); return; }
-      t = this.newTransfer('receive', peer, link);
-      Object.assign(t, { status: 'active', code, total, files: files.length });
+      batch = sha256(JSON.stringify([String(o.id), files.map((f) => [f.name, f.size, Number(f.m) || 0])])).toString('hex');
+
+      // Same transfer, new connection: proven with a key only the accepted sender has.
+      if (typeof o.proof === 'string') {
+        ses = this.sessions.find((x) => x.batch === batch && b64(hmac(x.key, link.th)) === o.proof) || null;
+      }
+      if (ses && ses.status === 'done') { await link.sendJson({ accept: true, complete: true }); link.finish(); return; }
+      if (ses && ses.status !== 'live') { await refuse(ses.status); return; }
+      if (ses) {
+        if (ses.link) ses.link.close();
+        await ses.idle;
+        clearTimeout(ses.timer);
+        if (ses.status !== 'live') { await refuse(ses.status); return; }
+        t = ses.t;
+      } else {
+        if (this.offer || this.sessions.some((x) => x.batch === batch && x.busy)) { await refuse('busy'); return; }
+        const j = o.resume ? this.journal[batch] : null;
+        const at = j ? await this.position(j, files) : { have: 0 };
+        const peer = String(o.name || 'Device').slice(0, 40);
+        const ok = await this.ask(link, { peer, os: String(o.os || '').slice(0, 12), code, files: files.length, total, have: at.have, names: files.slice(0, 5).map((f) => safeParts(f.name).join('/')) });
+        if (link.dead || link.ended) return;
+        if (!ok) { await refuse(); return; }
+        for (const x of this.sessions.filter((y) => y.batch === batch)) { clearTimeout(x.timer); if (x.status === 'live') this.finish(x.t, 'cancelled'); }
+        this.sessions = this.sessions.filter((x) => x.batch !== batch);
+        t = this.newTransfer('receive', peer, link);
+        Object.assign(t, { code, total, files: files.length });
+        ses = { batch, t, status: 'live' };
+        this.sessions.unshift(ses);
+        this.sessions = this.sessions.filter((x, i) => i < 30 || x.busy);
+      }
+      t.link = ses.link = link;
+      t._session = ses;
+      ses.key = link.resumeKey;
+      ses.busy = true;
+      ses.idle = new Promise((r) => { release = r; });
+      ses.resumable = !!o.resume;
+
       await fs.promises.mkdir(this.saveDir, { recursive: true });
-      await link.sendJson({ accept: true });
+      if (!o.resume) this.discard(batch);
+      const j = this.journal[batch] || (this.journal[batch] = { i: 0, part: null, tops: {}, ts: 0 });
+      j.ts = Date.now();
+      let { i, off, have } = await this.position(j, files);
+      t.bytes = have; t.status = 'active'; t._t = 0; t.speed = 0;
+      await link.sendJson({ accept: true, r: 1, from: { i, off } });
+      this.saveJournal(true);
       this.changed();
-      const tops = new Map();
-      for (let i = 0; i < files.length; i++) {
+      for (; i < files.length; i++, off = 0) {
         const parts = safeParts(files[i].name);
         if (parts.length > 1) {
-          if (!tops.has(parts[0])) tops.set(parts[0], path.basename(uniquePath(path.join(this.saveDir, parts[0]))));
-          parts[0] = tops.get(parts[0]);
+          if (!Object.hasOwn(j.tops, parts[0])) j.tops[parts[0]] = path.basename(uniquePath(path.join(this.saveDir, parts[0])));
+          parts[0] = j.tops[parts[0]];
         }
         const want = path.join(this.saveDir, ...parts);
         t.fileIndex = i + 1; t.current = parts.join('/');
         await fs.promises.mkdir(path.dirname(want), { recursive: true });
-        part = uniquePath(path.join(path.dirname(want), `.vegam-${crypto.randomBytes(6).toString('hex')}.part`));
-        fh = await fs.promises.open(part, 'wx');
-        let left = files[i].size;
+        if (!j.part) j.part = path.join(path.dirname(want), `.vegam-${crypto.randomBytes(6).toString('hex')}.part`);
+        this.saveJournal();
+        fh = await fs.promises.open(j.part, 'a');
+        let left = files[i].size - off;
         while (left > 0) {
           const m = await link.recv(IDLE_MS);
+          if (m.type === 0) { this.finish(t, 'cancelled', 'Cancelled on the other device'); throw new Error('Cancelled'); }
           if (m.type !== 1 || !m.body.length || m.body.length > left) throw new Error('Unexpected data from the other device');
-          let off = 0;
-          while (off < m.body.length) off += (await fh.write(m.body, off)).bytesWritten;
+          for (let w = 0; w < m.body.length;) w += (await fh.write(m.body, w)).bytesWritten;
           left -= m.body.length;
           this.progress(t, m.body.length);
         }
         await fh.close(); fh = null;
-        await fs.promises.rename(part, uniquePath(want)); part = null;
+        await fs.promises.rename(j.part, uniquePath(want));
+        j.part = null; j.i = i + 1;
       }
-      await link.sendJson({ done: true });
+      ses.status = 'done';
+      delete this.journal[batch];
+      this.saveJournal(true);
       this.finish(t, 'done');
-      sock.end();
-      setTimeout(() => link.close(), 3000).unref();
+      await link.sendJson({ done: true }).catch(() => {});
+      link.finish();
     } catch (e) {
-      if (t) this.finish(t, 'failed', friendly(e));
+      if (fh) { await fh.close().catch(() => {}); fh = null; }
       link.close();
+      if (!t || !ses || ses.link !== link) return;
+      if (this.stopping) this.saveJournal(true);
+      else if (e.net && ses.resumable && ses.status === 'live' && !Engine.finished(t)) {
+        t.status = 'paused'; t.speed = 0; t._t = 0;
+        this.saveJournal(true);
+        ses.timer = setTimeout(() => this.finish(t, 'failed', 'Connection lost. Send it again and it continues from here.'), RETRY_MS + 30000);
+        this.changed();
+      } else {
+        if (ses.status === 'live') ses.status = Engine.finished(t) ? 'cancelled' : 'failed';
+        this.finish(t, 'failed', friendly(e));
+        this.discard(batch);
+      }
     } finally {
-      if (fh) await fh.close().catch(() => {});
-      if (part) await fs.promises.unlink(part).catch(() => {});
+      if (ses && ses.link === link) ses.busy = false;
+      release();
     }
+  }
+
+  // Where an unfinished transfer stopped, judged by what is really on disk.
+  async position(j, files) {
+    let i = Math.min(j.i, files.length), off = 0;
+    if (j.part) {
+      const st = await fs.promises.stat(j.part).catch(() => null);
+      if (st && i < files.length && st.size <= files[i].size) off = st.size;
+      else { if (st) await fs.promises.unlink(j.part).catch(() => {}); j.part = null; }
+    }
+    return { i, off, have: files.slice(0, i).reduce((a, f) => a + f.size, 0) + off };
   }
 
   ask(link, info) {
@@ -506,7 +654,9 @@ class Engine extends EventEmitter {
 
   async stop() {
     clearInterval(this.timer);
-    for (const t of this.transfers) this.cancel(t.id);
+    this.stopping = true; // unfinished incoming files stay, to continue next time
+    for (const t of this.transfers) if (t.dir === 'send') this.cancel(t.id); else if (t.link) t.link.close();
+    for (const x of this.sessions) clearTimeout(x.timer);
     if (this.offer) this.offer.settle(false);
     this.broadcast('bye');
     await new Promise((r) => setTimeout(r, 80));
@@ -527,7 +677,7 @@ async function collect(paths) {
   const out = [];
   const walk = async (p, name) => {
     const st = await fs.promises.lstat(p);
-    if (st.isFile()) out.push({ name, size: st.size, path: p });
+    if (st.isFile()) out.push({ name, size: st.size, mtime: Math.floor(st.mtimeMs), path: p });
     else if (st.isDirectory()) for (const n of (await fs.promises.readdir(p)).sort()) await walk(path.join(p, n), name + '/' + n);
     if (out.length > MAX_FILES) throw new Error(`That is more than ${MAX_FILES} files. Zip the folder and send the zip.`);
   };

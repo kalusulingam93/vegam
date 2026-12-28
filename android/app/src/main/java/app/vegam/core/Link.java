@@ -47,6 +47,9 @@ final class Link {
     private final Cipher tx, rx;
     private byte[] txBuf = new byte[0], rxBuf = new byte[0], rxPlain = new byte[0];
 
+    /** Fingerprint of this handshake, and the key that lets this transfer continue on a later connection. */
+    byte[] th, resumeKey;
+
     /** Last received message: type, and body at data[1..len). */
     int type, len;
     byte[] data;
@@ -122,13 +125,13 @@ final class Link {
 
     // ---- handshake: see the note in engine.js on why the sender commits first ----
 
-    private static byte[] sha(byte[]... parts) throws Exception {
+    static byte[] sha(byte[]... parts) throws Exception {
         MessageDigest d = MessageDigest.getInstance("SHA-256");
         for (byte[] p : parts) d.update(p);
         return d.digest();
     }
 
-    private static byte[] hmac(byte[] key, byte[] msg) throws Exception {
+    static byte[] hmac(byte[] key, byte[] msg) throws Exception {
         Mac m = Mac.getInstance("HmacSHA256");
         m.init(new SecretKeySpec(key, "HmacSHA256"));
         return m.doFinal(msg);
@@ -155,7 +158,9 @@ final class Link {
     }
 
     private String derive(boolean sender, byte[] secret, byte[] commit, byte[] pubR, byte[] nR, byte[] pubS, byte[] nS) throws Exception {
-        byte[] prk = hmac(sha(commit, pubR, nR, pubS, nS), secret);
+        th = sha(commit, pubR, nR, pubS, nS);
+        byte[] prk = hmac(th, secret);
+        resumeKey = hmac(prk, "resume".getBytes(StandardCharsets.US_ASCII));
         SecretKeySpec s2r = new SecretKeySpec(hmac(prk, "s2r".getBytes(StandardCharsets.US_ASCII)), "AES");
         SecretKeySpec r2s = new SecretKeySpec(hmac(prk, "r2s".getBytes(StandardCharsets.US_ASCII)), "AES");
         txKey = sender ? s2r : r2s;
@@ -164,7 +169,7 @@ final class Link {
         return String.format(Locale.ROOT, "%06d", n % 1000000);
     }
 
-    private static String b64(byte[] b) { return Base64.getEncoder().encodeToString(b); }
+    static String b64(byte[] b) { return Base64.getEncoder().encodeToString(b); }
 
     private static JSONObject keyMsg(byte[] pub, byte[] nonce) throws Exception {
         return new JSONObject().put("pub", b64(pub)).put("nonce", b64(nonce));

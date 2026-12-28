@@ -33,11 +33,14 @@ Neenga build panna file-ku mattum indha warning-a thaandunga.
 
 **Device theriyalana:** VPN off pannunga. Office, college, hotel Wi-Fi-la device-to-device block irukkalaam; hotspot use pannunga. Illana matha device-la theriyura address-a **Add by address**-la type pannunga.
 
+**Connection cut aana:** 2 nimishathukku thaanaave marupadi connect aagi, vitta edathula irundhu thodarum. Adhukku apparam-na **Send again** tap pannunga.
+
+**Mac app, neraiya files irukkura folder:** Mac/Windows-la Vegam-ey ZIP panni anuppum.
+
 **Speed-ku:** 5 GHz Wi-Fi illa 5 GHz hotspot use pannunga.
 
 ## 4. Version 1-la illaadhadhu
 
-- Naduvula connection pona, file-a marupadiyum modhal-la irundhu anuppanum.
 - Android-la irundhu full folder anuppa mudiyaadhu; files anuppalaam. Folder vaanga mudiyum.
 - iPhone, iPad.
 

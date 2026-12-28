@@ -4,11 +4,18 @@ const { spawn } = require('child_process'); const fs = require('fs'), os = requi
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vegamx-')); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 15000) => { const e = Date.now() + ms; while (!f()) { if (Date.now() > e) throw new Error('timeout ' + f); await sleep(20); } };
 const hash = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+// Makes the desktop's disk slow on demand, so there is time to cut the connection mid-way.
+let slow = false; const realOpen = fs.promises.open;
+fs.promises.open = async (...a) => { const h = await realOpen.apply(fs.promises, a); for (const m of ['read', 'write']) { const f = h[m].bind(h); h[m] = async (...x) => { if (slow) await sleep(6); return f(...x); }; } return h; };
 (async () => {
   const D = new Engine({ id: 'd', name: 'PC', os: 'windows', saveDir: path.join(tmp, 'd') }); await D.start();
-  const j = spawn('java', ['-Dfile.encoding=UTF-8', '-cp', process.argv[2], 'app.vegam.core.Peer', path.join(tmp, 'j')], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, LC_ALL: 'C.UTF-8', JAVA_TOOL_OPTIONS: '' } });
-  global.child = j;
-  let J = {}, buf = ''; j.stdout.setEncoding('utf8'); j.stdout.on('data', (d) => { buf += d; const l = buf.split('\n'); buf = l.pop(); for (const x of l) if (x[0] === '{') J = JSON.parse(x); });
+  let J = {};
+  const start = () => {
+    const c = spawn('java', ['-Dfile.encoding=UTF-8', '-cp', process.argv[2], 'app.vegam.core.Peer', path.join(tmp, 'j')], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, LC_ALL: 'C.UTF-8', JAVA_TOOL_OPTIONS: '' } });
+    let buf = ''; c.stdout.setEncoding('utf8'); c.stdout.on('data', (d) => { buf += d; const l = buf.split('\n'); buf = l.pop(); for (const x of l) if (x[0] === '{') J = JSON.parse(x); });
+    global.child = c; return c;
+  };
+  const j = start();
   const cmd = (...c) => j.stdin.write(c.join('\t') + '\n');
   await until(() => D.peers.has('j') && J.peers && J.peers.some((p) => p.id === 'd')); console.log('ok discovery both ways');
   const dir = path.join(tmp, 'Album'); fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 'படம்.jpg'), 'x'.repeat(1234)); fs.writeFileSync(path.join(dir, 'empty'), '');
@@ -25,8 +32,21 @@ const hash = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).diges
   cmd('send', 'd', big); await until(() => D.offer); D.answer(D.offer.view.id, false); await until(() => J.transfers[0].dir === 'send' && J.transfers[0].status === 'declined'); console.log('ok decline both ways');
   p = D.sendToPeer('j', files); await until(() => J.offer); D.cancel(D.transfers[0].id); await p; await until(() => !J.offer);
   cmd('send', 'd', big); await until(() => D.offer); cmd('cancel'); await until(() => !D.offer); console.log('ok cancel while waiting both ways');
-  p = D.sendToPeer('j', files); await until(() => J.offer); cmd('yes'); await until(() => J.transfers[0].dir === 'receive' && J.transfers[0].status === 'active'); cmd('cancel'); assert.equal((await p).status, 'failed'); await sleep(300);
+  p = D.sendToPeer('j', files); await until(() => J.offer); cmd('yes'); await until(() => J.transfers[0].dir === 'receive' && J.transfers[0].status === 'active'); await until(() => J.transfers[0].bytes > 3e6); cmd('cancel'); assert.equal((await p).status, 'cancelled'); await sleep(300);
   assert(!fs.readdirSync(path.join(tmp, 'j')).some((f) => f.endsWith('.part'))); console.log('ok cancel mid-way');
+  cmd('send', 'd', big); await until(() => D.offer); D.answer(D.offer.view.id, true); await until(() => J.transfers[0].status === 'active' && J.transfers[0].bytes > 3e6); cmd('cancel'); await until(() => D.transfers[0].status === 'cancelled'); await sleep(200);
+  assert(!fs.readdirSync(D.saveDir).some((f) => f.endsWith('.part'))); console.log('ok android cancels its own send');
+
+  // The connection drops in each direction; both must finish without a second question.
+  slow = true; let asked = 0; const mp3 = path.join(tmp, 'resume.bin'); fs.copyFileSync(big, mp3); const rf = await collect([dir, mp3]);
+  p = D.sendToPeer('j', rf); await until(() => J.offer); cmd('yes');
+  for (const at of [60e6, 250e6]) { await until(() => J.transfers[0].status === 'active' && J.transfers[0].bytes > at); D.transfers[0].link.sock.destroy(); await until(() => D.transfers[0].status === 'paused'); assert(!J.offer); }
+  t = await p; assert.equal(t.status, 'done', t.error); assert.equal(hash(path.join(tmp, 'j/resume.bin')), hash(big)); assert(t._moved < t.total + 40e6); console.log('ok desktop -> android continues by itself, extra', ((t._moved - t.total) / 1e6).toFixed(1), 'MB');
+  D.on('offer', () => asked++); cmd('send', 'd', mp3); await until(() => D.offer); D.answer(D.offer.view.id, true);
+  for (const at of [60e6, 250e6]) { await until(() => D.transfers[0].status === 'active' && D.transfers[0].bytes > at); D.transfers[0].link.sock.destroy(); await until(() => D.transfers[0].status === 'paused'); }
+  await until(() => J.transfers[0].dir === 'send' && J.transfers[0].status === 'done', 30000); assert.equal(asked, 1); assert.equal(hash(path.join(D.saveDir, 'resume.bin')), hash(big)); console.log('ok android -> desktop continues by itself');
+
+  slow = false;
   // One-way block: direct connections fail, so each side must ask the other to connect instead.
   const pj = D.peers.get('j').port, real = D.dial.bind(D); D.dial = (a, port, ms, t) => (port === pj ? Promise.resolve({ code: 'EHOSTUNREACH' }) : real(a, port, ms, t));
   p = D.sendToPeer('j', files); await until(() => J.offer); const c3 = J.offer.code; cmd('yes'); t = await p; assert.equal(t.status, 'done', t.error); assert.equal(t.code, c3); D.dial = real; console.log('ok desktop -> android when desktop cannot connect out');
@@ -38,5 +58,8 @@ const hash = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).diges
   cmd('send', 'e', big); await until(() => E.offer, 20000); E.answer(E.offer.view.id, true); await until(() => J.transfers[0].peer === 'PC2' && J.transfers[0].status === 'done', 20000);
   assert.equal(hash(path.join(E.saveDir, 'video.mp4')), hash(big)); await E.stop(); console.log('ok android -> desktop when android cannot connect out');
   D.dial = async () => ({ code: 'EHOSTUNREACH' }); D.udpSend = () => {}; t = await D.sendToPeer('j', files); assert.equal(t.status, 'failed'); console.log('ok clear error:', t.error); delete D.udpSend; D.dial = real;
-  cmd('quit'); await until(() => !D.peers.has('j')); console.log('ok bye'); await D.stop(); fs.rmSync(tmp, { recursive: true }); console.log('ALL OK'); process.exit(0);
+  // Phone app closed mid-way, then opened again.
+  slow = true; const f5 = path.join(tmp, 'again.bin'); fs.copyFileSync(big, f5); p = D.sendToPeer('j', await collect([f5])); await until(() => J.offer); cmd('yes'); await until(() => J.transfers[0].status === 'active' && J.transfers[0].bytes > 100e6); cmd('quit'); await until(() => !D.peers.has('j') || j.exitCode !== null); await until(() => j.exitCode !== null); J = {};
+  const j2 = start(); await until(() => J.offer, 30000); assert(J.offer.have > 90e6, 'have ' + J.offer.have); j2.stdin.write('yes\n'); t = await p; assert.equal(t.status, 'done', t.error); assert.equal(hash(path.join(tmp, 'j/again.bin')), hash(big)); console.log('ok continues after the phone app restarts, already had', (J.transfers[0].total / 1e6).toFixed(0), 'MB file');
+  j2.stdin.write('quit\n'); await until(() => !D.peers.has('j')); console.log('ok bye'); await D.stop(); fs.rmSync(tmp, { recursive: true }); console.log('ALL OK'); process.exit(0);
 })().catch((e) => { console.error(e); if (global.child) global.child.kill('SIGKILL'); process.exit(1); });

@@ -17,15 +17,14 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Environment;
 import android.os.IBinder;
+import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.webkit.MimeTypeMap;
 
 import java.io.IOException;
 import java.io.OutputStream;
-import java.util.HashMap;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 
 import app.vegam.core.Engine;
@@ -42,7 +41,6 @@ public class ShareService extends Service implements Engine.Host {
     private WifiManager.WifiLock wifi;
     private PowerManager.WakeLock wake;
     private boolean working;
-    private final Map<String, String> folders = new HashMap<>();
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("device", MODE_PRIVATE); }
 
@@ -132,7 +130,6 @@ public class ShareService extends Service implements Engine.Host {
             } else {
                 if (wifi.isHeld()) wifi.release();
                 if (wake.isHeld()) wake.release();
-                folders.clear();
                 getSystemService(NotificationManager.class).cancel(NOTE_OFFER);
             }
         }
@@ -153,9 +150,9 @@ public class ShareService extends Service implements Engine.Host {
         getSystemService(NotificationManager.class).notify(NOTE_OFFER, n);
     }
 
-    @Override public Engine.Sink create(String transferId, String[] parts, long size) throws Exception {
+    @Override public Engine.Sink create(String[] parts, long size) throws Exception {
         StringBuilder dir = new StringBuilder(Environment.DIRECTORY_DOWNLOADS + "/Vegam");
-        for (int i = 0; i < parts.length - 1; i++) dir.append('/').append(i == 0 ? topFolder(transferId, parts[0]) : parts[i]);
+        for (int i = 0; i < parts.length - 1; i++) dir.append('/').append(parts[i]);
         String name = parts[parts.length - 1];
         int dot = name.lastIndexOf('.');
         String mime = dot < 0 ? null : MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(dot + 1).toLowerCase(Locale.ROOT));
@@ -164,32 +161,49 @@ public class ShareService extends Service implements Engine.Host {
         v.put(MediaStore.MediaColumns.MIME_TYPE, mime == null ? "application/octet-stream" : mime);
         v.put(MediaStore.MediaColumns.RELATIVE_PATH, dir.toString());
         v.put(MediaStore.MediaColumns.IS_PENDING, 1);
-        ContentResolver cr = getContentResolver();
         // MediaStore picks a new name by itself when one is already taken.
-        Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+        Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
         if (uri == null) throw new IOException("Could not save “" + name + "”");
-        OutputStream out = cr.openOutputStream(uri);
-        if (out == null) throw new IOException("Could not save “" + name + "”");
+        return sink(uri, "w");
+    }
+
+    @Override public Engine.Sink reopen(String token) throws Exception { return sink(Uri.parse(token), "wa"); }
+
+    private Engine.Sink sink(Uri uri, String mode) throws Exception {
+        ContentResolver cr = getContentResolver();
+        OutputStream out = cr.openOutputStream(uri, mode);
+        if (out == null) throw new IOException("Could not save the file");
         return new Engine.Sink() {
             @Override public OutputStream out() { return out; }
+            @Override public String token() { return uri.toString(); }
             @Override public void commit() {
                 ContentValues d = new ContentValues();
                 d.put(MediaStore.MediaColumns.IS_PENDING, 0);
                 cr.update(uri, d, null, null);
             }
-            @Override public void abort() { cr.delete(uri, null, null); }
         };
     }
 
-    /** Gives a received folder a fresh name if one like it is already there. */
-    private synchronized String topFolder(String transferId, String want) {
-        String key = transferId + "/" + want, got = folders.get(key);
-        if (got != null) return got;
-        got = want;
-        for (int i = 1; folderExists(got); i++) got = want + " (" + i + ")";
-        folders.put(key, got);
+    @Override public long partSize(String token) {
+        try (ParcelFileDescriptor f = getContentResolver().openFileDescriptor(Uri.parse(token), "r")) {
+            return f == null ? -1 : f.getStatSize();
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    @Override public void discard(String token) {
+        try { getContentResolver().delete(Uri.parse(token), null, null); } catch (RuntimeException ignored) { }
+    }
+
+    @Override public String freeFolder(String name) {
+        String got = name;
+        for (int i = 1; folderExists(got); i++) got = name + " (" + i + ")";
         return got;
     }
+
+    @Override public String loadJournal() { return prefs(this).getString("unfinished", "{}"); }
+    @Override public void saveJournal(String json) { prefs(this).edit().putString("unfinished", json).apply(); }
 
     private boolean folderExists(String name) {
         // Everything inside the folder sorts between "name/" and "name0", since 0 comes right after /.

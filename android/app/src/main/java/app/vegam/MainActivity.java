@@ -13,7 +13,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
@@ -43,10 +46,11 @@ public class MainActivity extends Activity {
     private final class Picked implements Engine.Source {
         Uri uri;
         String name;
-        long size = -1;
+        long size = -1, modified;
 
         @Override public String name() { return name; }
         @Override public long size() { return size; }
+        @Override public long modified() { return modified; }
         @Override public InputStream open() throws Exception {
             InputStream in = getApplicationContext().getContentResolver().openInputStream(uri);
             if (in == null) throw new FileNotFoundException();
@@ -60,6 +64,10 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowContentAccess(false);
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.setBackgroundColor(getColor(R.color.page));
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
         });
@@ -142,10 +150,14 @@ public class MainActivity extends Activity {
         if (!"content".equals(u.getScheme()) || getPackageName().equals(u.getAuthority())) return null;
         Picked p = new Picked();
         p.uri = u;
-        try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+        try (Cursor c = getContentResolver().query(u, null, null, null, null)) {
             if (c != null && c.moveToFirst()) {
-                p.name = c.getString(0);
-                if (!c.isNull(1)) p.size = c.getLong(1);
+                int n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME), z = c.getColumnIndex(OpenableColumns.SIZE);
+                int m = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED);
+                if (m < 0) m = c.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED);
+                if (n >= 0) p.name = c.getString(n);
+                if (z >= 0 && !c.isNull(z)) p.size = c.getLong(z);
+                if (m >= 0 && !c.isNull(m)) p.modified = c.getLong(m);
             }
         } catch (RuntimeException ignored) { }
         try (AssetFileDescriptor f = getContentResolver().openAssetFileDescriptor(u, "r")) {
@@ -211,6 +223,7 @@ public class MainActivity extends Activity {
             case "accept": e.answer(arg, true); break;
             case "decline": e.answer(arg, false); break;
             case "cancel": e.cancel(arg); break;
+            case "again": e.again(arg); break;
             case "clearFinished": e.clearFinished(); break;
             case "rename":
                 String n = arg.length() > 40 ? arg.substring(0, 40) : arg;
