@@ -260,6 +260,8 @@ function stage() {
       if (t.status === 'failed') { big = send ? 'Not sent' : 'Not received'; sub = t.error; }
       if (t.status !== 'done') acts = t.again ? [['Send again', () => call('again', t.id), true], ['Close', done[1]]] : [['Close', done[1], true]];
     }
+  } else if (p.reading) {
+    big = 'Reading folder'; sub = p.found ? `${count(p.found)} so far` : ''; file = p.reading; acts = [['Cancel', () => call('clearPicked')]];
   } else if (p.zipping) {
     big = 'Zipping'; sub = 'Many small files travel faster as one zip.'; file = p.zipping; acts = [['Cancel', () => call('clearPicked')]];
   } else if (p.count) {
@@ -267,7 +269,7 @@ function stage() {
     acts = [['Change', () => call('pick')], ['Clear', () => call('clearPicked')]];
   } else {
     big = over ? 'Drop it here' : 'What do you want to send?'; sub = desk ? 'Choose it here, or drop it on this window.' : '';
-    acts = [['Choose files', () => call('pick'), true]]; if (desk) acts.push(['Choose folder', () => call('pickDir')]);
+    acts = [['Choose files', () => call('pick'), true], ['Choose folder', () => call('pickDir')]];
   }
   dial(speed, over && !t ? 1 : part, t ? t.id : '');
   $('wrap').classList.toggle('live', !!t && (kind === 'num' || t.status === 'done'));
@@ -301,11 +303,11 @@ function known(d) {
   return r;
 }
 function draw() {
-  const s = S, p = s.picked || { count: 0, size: 0, name: '' }, ready = p.count > 0 && !p.zipping;
+  const s = S, p = s.picked || { count: 0, size: 0, name: '' }, busy = p.zipping || p.reading || '', ready = p.count > 0 && !busy;
   document.body.classList.toggle('mac', s.self.os === 'mac');
   // Choosing something new puts the finished transfer away.
-  const ps = `${p.name}|${p.count}|${p.size}|${p.zipping || ''}`;
-  if (ps !== pickSig) { pickSig = ps; if (ready || p.zipping) { const w = s.transfers.find((t) => t.id === watching); if (w && !live(w)) closed = watching; } }
+  const ps = `${p.name}|${p.count}|${p.size}|${busy}`;
+  if (ps !== pickSig) { pickSig = ps; if (ready || busy) { const w = s.transfers.find((t) => t.id === watching); if (w && !live(w)) closed = watching; } }
   const t = stage();
   $('me').textContent = s.self.name;
   $('ver').textContent = s.version || '';

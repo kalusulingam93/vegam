@@ -8,11 +8,15 @@ android {
         minSdk 29
         targetSdk 34
         versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
-        versionName "1.2.0"
+        versionName "1.3.0"
+    }
+    // The permanent key comes from outside the repository. Without it the build uses a throwaway test key.
+    def keyFile = System.getenv("VEGAM_KEYSTORE")
+    if (keyFile) signingConfigs {
+        kalas { storeFile file(keyFile); storeType "PKCS12"; storePassword System.getenv("VEGAM_KEYPASS"); keyAlias "vegam"; keyPassword System.getenv("VEGAM_KEYPASS") }
     }
     buildTypes {
-        // Signed with a throwaway test key: fine for sharing the APK directly, not for the Play Store.
-        release { signingConfig signingConfigs.debug }
+        release { signingConfig keyFile ? signingConfigs.kalas : signingConfigs.debug }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_11

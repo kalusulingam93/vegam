@@ -22,7 +22,9 @@ Neenga build panna file-ku mattum indha warning-a thaandunga.
 **Mukkiyam:**
 - **Windows firewall** kekkumbodhu **Private, Public rendaiyum** allow pannunga. Illana Windows-ku file vara mudiyaadhu.
 - **Mac** "find devices on your local network" kekkumbodhu **Allow** kudunga.
-- **Android**-la pudhu version install panna munnaadi pazhaya Vegam-a uninstall pannunga. Vaangina files Download-laye irukkum.
+- **Android:** 1.2 illa adhukku munnaadi version irundha, adha oru thadavai uninstall pannittu 1.3 podunga. 1.3-la irundhu pudhu version nera mela install aagum. Vaangina files Download-laye irukkum.
+
+**Signing key (oru thadavai):** GitHub repository > Settings > Secrets and variables > Actions > New repository secret. Name `VEGAM_KEY`, value-la `Vegam-signing-key.txt` file-la irukkuradha full-a paste pannunga. Illana GitHub build pannura APK `Vegam-Android-testkey.apk` nu varum; adhu permanent key illa, install panna vendaam.
 
 ## 3. Use
 
@@ -42,13 +44,12 @@ Neenga build panna file-ku mattum indha warning-a thaandunga.
 
 **Connection cut aana:** 2 nimishathukku thaanaave marupadi connect aagi, vitta edathula irundhu thodarum. Adhukku apparam-na **Send again** tap pannunga.
 
-**Mac app, neraiya files irukkura folder:** Mac/Windows-la Vegam-ey ZIP panni anuppum.
+**Mac app, neraiya files irukkura folder:** Mac/Windows-la Vegam-ey ZIP panni anuppum. Phone-la **Choose folder** folder-a appadiye anuppum. (Android `Download` folder-a muzhusaa choose panna vidaadhu; ulla irukkura folder choose pannalaam.)
 
 **Speed-ku:** 5 GHz Wi-Fi illa 5 GHz hotspot use pannunga.
 
 ## 4. Ippo illaadhadhu
 
-- Android-la irundhu full folder anuppa mudiyaadhu; files anuppalaam. Folder vaanga mudiyum.
 - iPhone, iPad.
 
 ## Developers

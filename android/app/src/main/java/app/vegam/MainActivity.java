@@ -36,13 +36,16 @@ import app.vegam.core.Engine;
 
 public class MainActivity extends Activity {
     static volatile boolean visible;
-    private static final int PICK = 1;
+    private static final int PICK = 1, PICK_DIR = 3, MAX_FILES = 20000;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WebView web;
     private boolean ready, queued;
     private List<Picked> picked = new ArrayList<>();
-    private String notice = "";
+    private String notice = "", folder = "", reading = "";
+    /** Counts choices, so an older folder scan that finishes late is ignored. */
+    private volatile int job;
+    private volatile int found;
 
     private final class Picked implements Engine.Source {
         Uri uri;
@@ -130,6 +133,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int req, int res, Intent d) {
+        if (req == PICK_DIR && res == RESULT_OK && d != null && d.getData() != null) { chooseFolder(d.getData()); return; }
         if (req != PICK || res != RESULT_OK || d == null) return;
         List<Uri> uris = new ArrayList<>();
         ClipData c = d.getClipData();
@@ -139,6 +143,8 @@ public class MainActivity extends Activity {
     }
 
     private void choose(List<Uri> uris) {
+        int mine = ++job;
+        reading = "";
         new Thread(() -> {
             List<Picked> l = new ArrayList<>();
             int skipped = 0;
@@ -148,11 +154,76 @@ public class MainActivity extends Activity {
             }
             int s = skipped;
             ui.post(() -> {
-                if (!l.isEmpty()) picked = l;
+                if (mine != job) return;
+                if (!l.isEmpty()) { picked = l; folder = ""; }
                 notice = s == 0 && !uris.isEmpty() ? "" : "Some items could not be read. If they are in cloud storage, download them first.";
                 push();
             });
         }, "vegam-files").start();
+    }
+
+    private void chooseFolder(Uri tree) {
+        int mine = ++job;
+        found = 0;
+        notice = "";
+        reading = "Folder";
+        push();
+        new Thread(() -> {
+            List<Picked> l = new ArrayList<>();
+            String top = "Folder", problem = "";
+            try {
+                Uri root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+                try (Cursor c = getContentResolver().query(root, new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+                    if (c != null && c.moveToFirst() && c.getString(0) != null) top = c.getString(0);
+                }
+                String shown = top;
+                ui.post(() -> { if (mine == job) { reading = shown; push(); } });
+                walk(tree, DocumentsContract.getTreeDocumentId(tree), top, l, mine, 0);
+                if (l.isEmpty()) problem = "There are no files in that folder.";
+            } catch (TooMany e) {
+                problem = "That is more than 20,000 files. Choose a smaller folder.";
+            } catch (RuntimeException e) {
+                problem = "That folder could not be read.";
+            }
+            String name = top, why = problem;
+            ui.post(() -> {
+                if (mine != job) return;
+                reading = "";
+                if (why.isEmpty()) { picked = l; folder = name; }
+                notice = why;
+                push();
+            });
+        }, "vegam-folder").start();
+    }
+
+    private static final class TooMany extends RuntimeException {
+        private static final long serialVersionUID = 1;
+    }
+
+    private void walk(Uri tree, String dir, String path, List<Picked> out, int mine, int depth) {
+        if (depth > 18) throw new IllegalStateException();
+        List<String[]> inside = new ArrayList<>();
+        String[] want = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED};
+        try (Cursor c = getContentResolver().query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, dir), want, null, null, null)) {
+            if (c == null) throw new IllegalStateException();
+            while (c.moveToNext()) {
+                if (mine != job) return;
+                String name = c.getString(1) == null ? "file" : c.getString(1).replace('/', '_');
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))) { inside.add(new String[]{c.getString(0), path + "/" + name}); continue; }
+                Uri u = DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0));
+                Picked p;
+                if (c.isNull(3)) p = read(u);
+                else { p = new Picked(); p.uri = u; p.size = c.getLong(3); p.modified = c.getLong(4); }
+                if (p == null) throw new IllegalStateException();
+                p.name = path + "/" + name;
+                out.add(p);
+                found = out.size();
+                if (found > MAX_FILES) throw new TooMany();
+                if (found % 200 == 0) ui.post(this::push);
+            }
+        }
+        for (String[] d : inside) walk(tree, d[0], d[1], out, mine, depth + 1);
     }
 
     private Picked read(Uri u) {
@@ -198,10 +269,10 @@ public class MainActivity extends Activity {
                     .put("notice", "Vegam is turned off. Close it and open it again to turn it on.");
             long total = 0;
             for (Picked p : picked) total += p.size;
-            String name = picked.isEmpty() ? "" : picked.get(0).name + (picked.size() > 1 ? " and " + (picked.size() - 1) + " more" : "");
+            String name = picked.isEmpty() ? "" : !folder.isEmpty() ? folder : picked.get(0).name + (picked.size() > 1 ? " and " + (picked.size() - 1) + " more" : "");
             if (!notice.isEmpty()) s.put("notice", notice);
             s.put("version", version());
-            s.put("picked", new JSONObject().put("count", picked.size()).put("size", total).put("name", name));
+            s.put("picked", new JSONObject().put("count", picked.size()).put("size", total).put("name", name).put("reading", reading).put("found", found));
             // These two are valid in JSON but end a line in older JavaScript.
             return s.toString().replace("\u2028", " ").replace("\u2029", " ");
         } catch (JSONException e) {
@@ -225,7 +296,12 @@ public class MainActivity extends Activity {
             try { startActivityForResult(i, PICK); } catch (ActivityNotFoundException e) { notice = "This phone has no file picker."; push(); }
             return;
         }
-        if (cmd.equals("clearPicked")) { picked = new ArrayList<>(); notice = ""; push(); return; }
+        if (cmd.equals("pickDir")) {
+            try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_DIR); }
+            catch (ActivityNotFoundException e) { notice = "This phone has no folder picker."; push(); }
+            return;
+        }
+        if (cmd.equals("clearPicked")) { job++; reading = ""; folder = ""; picked = new ArrayList<>(); notice = ""; push(); return; }
         if (cmd.equals("mail")) {
             try { startActivity(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:connect.kalas@gmail.com?subject=Vegam"))); }
             catch (ActivityNotFoundException e) { notice = "No mail app found. Write to connect.kalas@gmail.com."; push(); }
