@@ -4,7 +4,14 @@ Android, Mac, Windows naduvula local Wi-Fi illa hotspot-la fast-a file anuppura 
 
 ## 1. Download
 
-Repository page-la right side **Releases**-la pudhu APK, Mac files irukkum. Code maarumbodhu ellaam GitHub thaanaave Android, Mac app-a build pannum.
+**Ippo irukkura version: 1.3.0**
+
+| Device | Enga |
+|---|---|
+| Android | [`app/Vegam-Android.apk`](app/Vegam-Android.apk) (permanent key-la sign pannadhu) |
+| Windows, Mac | [Releases > build-11](../../releases/tag/build-11) |
+
+Release-la irukkura `Vegam-Android-testkey.apk`-a install pannaadheenga. Code maarumbodhu ellaam GitHub thaanaave Android, Mac app-a build pannum.
 
 Windows installer venum-na: **Actions > Build Vegam > Run workflow**.
 
