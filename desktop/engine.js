@@ -31,12 +31,19 @@ const hmac = (key, data) => crypto.createHmac('sha256', key).update(data).digest
 // A dropped connection, as opposed to a problem with a file: worth trying again.
 const netErr = (m) => Object.assign(new Error(m), { net: true });
 const b64 = (b) => b.toString('base64');
+// Proof that this side knows a key, tied to this one connection.
+const tag = (key, label, th) => b64(hmac(key, Buffer.concat([Buffer.from(label), th])));
+const same = (a, b) => typeof a === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const PROTO = 2;
+const SPARE = 50e6; // free space always left on this computer
+const JUNK = /^(\.DS_Store|Thumbs\.db|desktop\.ini|\._.*)$/i;
+const size = (n) => { const u = ['bytes', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 999.5 && i < 4) { n /= 1000; i++; } return (i ? n.toFixed(n < 9.95 ? 1 : 0) : n) + ' ' + u[i]; };
 
 function deriveKeys(shared, commit, pubR, nonceR, pubS, nonceS) {
   const th = sha256(commit, pubR, nonceR, pubS, nonceS);
   const prk = hmac(th, shared);
   const n = hmac(prk, 'sas').readUInt32BE(0) % 1000000;
-  return { th, resume: hmac(prk, 'resume'), s2r: hmac(prk, 's2r'), r2s: hmac(prk, 'r2s'), code: String(n).padStart(6, '0') };
+  return { th, resume: hmac(prk, 'resume'), pair: hmac(prk, 'pair'), s2r: hmac(prk, 's2r'), r2s: hmac(prk, 'r2s'), code: String(n).padStart(6, '0') };
 }
 
 class Link {
@@ -128,26 +135,26 @@ class Link {
 
 // The sender commits to its key before seeing the receiver's, so an attacker in the
 // middle cannot search for keys that make both 6-digit codes match.
-async function handshakeSender(link) {
+async function handshakeSender(link, id) {
   const ec = crypto.createECDH('prime256v1');
   const pub = ec.generateKeys();
   const nonce = crypto.randomBytes(32);
   const commit = sha256(pub, nonce);
-  await link.writeRaw(Buffer.from(JSON.stringify({ app: 'vegam', v: 1, commit: commit.toString('base64') })));
+  await link.writeRaw(Buffer.from(JSON.stringify({ app: 'vegam', v: PROTO, id, commit: commit.toString('base64') })));
   const r = JSON.parse((await link.readRaw(HANDSHAKE_MS, 4096)).toString('utf8'));
   const rp = Buffer.from(r.pub, 'base64'), rn = Buffer.from(r.nonce, 'base64');
   if (rp.length !== 65 || rn.length !== 32) throw new Error('Unexpected data from the other device');
   await link.writeRaw(Buffer.from(JSON.stringify({ pub: pub.toString('base64'), nonce: nonce.toString('base64') })));
   const k = deriveKeys(ec.computeSecret(rp), commit, rp, rn, pub, nonce);
   link.secure(k.s2r, k.r2s);
-  Object.assign(link, { th: k.th, resumeKey: k.resume });
+  Object.assign(link, { th: k.th, resumeKey: k.resume, pairKey: k.pair });
   return k.code;
 }
 
 const readHello = async (link) => JSON.parse((await link.readRaw(HANDSHAKE_MS, 4096)).toString('utf8'));
 
 async function handshakeReceiver(link, h) {
-  if (h.app !== 'vegam' || h.v !== 1) throw new Error('The other device has a different app version');
+  if (h.app !== 'vegam' || h.v !== PROTO || typeof h.id !== 'string') throw new Error('The other device has a different version of Vegam');
   const commit = Buffer.from(h.commit, 'base64');
   const ec = crypto.createECDH('prime256v1');
   const pub = ec.generateKeys();
@@ -158,14 +165,14 @@ async function handshakeReceiver(link, h) {
   if (sp.length !== 65 || sn.length !== 32 || !sha256(sp, sn).equals(commit)) throw new Error('Security check failed');
   const k = deriveKeys(ec.computeSecret(sp), commit, pub, nonce, sp, sn);
   link.secure(k.r2s, k.s2r);
-  Object.assign(link, { th: k.th, resumeKey: k.resume });
+  Object.assign(link, { th: k.th, resumeKey: k.resume, pairKey: k.pair });
   return k.code;
 }
 
 // Turns a name sent by another device into a path that cannot leave the save folder.
 function safeParts(name) {
   const parts = String(name).split(/[\\/]+/).map((p) => {
-    let s = p.replace(/[\u0000-\u001f\u007f<>:"|?*\u202a-\u202e\u2066-\u2069]/g, '_').replace(/[. ]+$/, '').trim();
+    let s = p.normalize('NFC').replace(/[\u0000-\u001f\u007f<>:"|?*\u202a-\u202e\u2066-\u2069]/g, '_').replace(/[. ]+$/, '').trim();
     if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s)) s = '_' + s;
     if (Buffer.byteLength(s) > 200) {
       const ext = path.extname(s).slice(0, 20);
@@ -200,14 +207,16 @@ const onNet = (ip, i) => ip.split('.').map((x, k) => x & i.mask[k]).join('.') ==
 const isIp = (s) => typeof s === 'string' && net.isIPv4(s);
 
 class Engine extends EventEmitter {
-  constructor({ id, name, os: osName, saveDir, stateFile }) {
+  constructor({ id, name, os: osName, saveDir, stateFile, pairsFile }) {
     super();
-    Object.assign(this, { id, name, osName, saveDir, stateFile });
+    Object.assign(this, { id, name, osName, saveDir, stateFile, pairsFile });
+    this.pairs = {}; // trusted devices: id -> { key, name, os }
+    this.open = 0; // connections that have not finished the opening steps
     this.sessions = []; // recent incoming transfers, so a cut one can continue without asking again
     this.journal = {}; // unfinished incoming transfers, kept across restarts
     this.peers = new Map();
     this.transfers = [];
-    this.offer = null;
+    this.offers = []; // waiting for the person here, first one shown
     this.notice = '';
     this.seq = 0;
     this.calls = new Map(); // token -> function that takes the connection we asked for
@@ -216,6 +225,8 @@ class Engine extends EventEmitter {
 
   async start() {
     this.loadJournal();
+    try { this.pairs = JSON.parse(fs.readFileSync(this.pairsFile, 'utf8')) || {}; } catch {}
+    try { this.pairs = JSON.parse(fs.readFileSync(this.pairsFile, 'utf8')) || {}; } catch {}
     this.server = net.createServer({ highWaterMark: CHUNK }, (s) => this.incoming(s));
     const listen = (port) => new Promise((ok, bad) => {
       this.server.once('error', bad);
@@ -240,6 +251,19 @@ class Engine extends EventEmitter {
     try { this.journal = JSON.parse(fs.readFileSync(this.stateFile, 'utf8')) || {}; } catch { this.journal = {}; }
     for (const [k, j] of Object.entries(this.journal)) if (!(Date.now() - j.ts < KEEP_MS)) this.discard(k);
   }
+  savePairs() {
+    if (this.pairsFile) try { fs.writeFileSync(this.pairsFile, JSON.stringify(this.pairs), { mode: 0o600 }); } catch {}
+    this.changed();
+  }
+  trust(id, key, name, os) { this.pairs[id] = { key: b64(key), name, os }; this.savePairs(); }
+  forget(id) { delete this.pairs[id]; this.savePairs(); }
+  pairKey(id) { return Object.hasOwn(this.pairs, id) ? Buffer.from(this.pairs[id].key, 'base64') : null; }
+  async freeSpace() {
+    await fs.promises.mkdir(this.saveDir, { recursive: true });
+    const f = await fs.promises.statfs(this.saveDir);
+    return f.bavail * f.bsize;
+  }
+
   saveJournal(now) {
     if (!this.stateFile) return;
     const write = () => { this.saving = null; try { fs.writeFileSync(this.stateFile, JSON.stringify(this.journal)); } catch {} };
@@ -254,7 +278,7 @@ class Engine extends EventEmitter {
   }
 
   packet(kind, extra) {
-    return Buffer.from(JSON.stringify({ app: 'vegam', v: 1, kind, id: this.id, name: this.name, os: this.osName, port: this.port, ips: interfaces().map((i) => i.ip).slice(0, 8), ...extra }));
+    return Buffer.from(JSON.stringify({ app: 'vegam', v: 1, p: PROTO, kind, id: this.id, name: this.name, os: this.osName, port: this.port, ips: interfaces().map((i) => i.ip).slice(0, 8), ...extra }));
   }
   udpSend(kind, addr, extra) {
     try { this.udp.send(this.packet(kind, extra), UDP_PORT, addr, () => {}); } catch {}
@@ -279,7 +303,7 @@ class Engine extends EventEmitter {
     const mine = interfaces();
     const near = [r.address, ...(Array.isArray(m.ips) ? m.ips.slice(0, 8) : [])].filter((a) => isIp(a) && mine.some((i) => onNet(a, i)));
     const addrs = [...new Set([...near, r.address])];
-    this.peers.set(id, { id, name: String(m.name || 'Device').slice(0, 40), os: String(m.os || '').slice(0, 12), addr: addrs[0], addrs, port: m.port, seen: Date.now() });
+    this.peers.set(id, { id, name: String(m.name || 'Device').slice(0, 40), os: String(m.os || '').slice(0, 12), addr: addrs[0], addrs, old: m.p !== PROTO, port: m.port, seen: Date.now() });
     if (m.kind === 'call' && m.to === this.id && typeof m.token === 'string') this.callBack(addrs, m.port, m.token.slice(0, 64));
     // Answer directly: some routers drop broadcasts in one direction.
     if (m.kind === 'here') this.udpSend('reply', r.address);
@@ -290,15 +314,16 @@ class Engine extends EventEmitter {
   state() {
     return {
       self: { name: this.name, os: this.osName, ips: interfaces().map((i) => i.ip), port: this.port, saveDir: this.saveDir },
-      peers: [...this.peers.values()].map(({ id, name, os: o, addr }) => ({ id, name, os: o, addr })).sort((a, b) => a.name.localeCompare(b.name)),
+      peers: [...this.peers.values()].map(({ id, name, os: o, addr, old }) => ({ id, name, os: o, addr, old, trusted: Object.hasOwn(this.pairs, id) })).sort((a, b) => a.name.localeCompare(b.name)),
       transfers: this.transfers.map((t) => ({ ...Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'link' && k[0] !== '_')), again: !!t._files && ['failed', 'declined', 'cancelled'].includes(t.status) })),
-      offer: this.offer && this.offer.view,
+      offer: this.offers.length ? this.offers[0].view : null,
+      trusted: Object.entries(this.pairs).map(([id, p]) => ({ id, name: p.name, os: p.os })),
       notice: this.notice,
     };
   }
 
   newTransfer(dir, peer, link) {
-    const t = { id: String(++this.seq), dir, peer, status: 'connecting', code: '', bytes: 0, total: 0, files: 0, fileIndex: 0, current: '', speed: 0, secs: 0, error: '', link };
+    const t = { id: String(++this.seq), dir, peer, status: 'connecting', code: '', bytes: 0, total: 0, files: 0, fileIndex: 0, current: '', trusted: false, confirm: false, warn: false, speed: 0, secs: 0, error: '', link };
     this.transfers.unshift(t);
     this.transfers = this.transfers.filter((x, i) => i < 30 || !Engine.finished(x));
     return t;
@@ -323,7 +348,8 @@ class Engine extends EventEmitter {
       t.secs = Math.max(1, Date.now() - t._start) / 1000;
       t.speed = t._moved / t.secs;
     }
-    t.status = status; t.error = error;
+    t.status = status; t.error = error; t.confirm = false;
+    if (t.dir === 'receive' && status !== 'cancelled') this.emit('finished', t);
     this.changed();
   }
   active() { return this.transfers.some((t) => !Engine.finished(t)); }
@@ -337,9 +363,16 @@ class Engine extends EventEmitter {
     const link = t.link;
     if (!link) return;
     // Mid-send, the send loop first tells the other side; this is the fallback if it is stuck.
-    if (t.dir === 'send' && was === 'active') setTimeout(() => link.close(), 1500).unref();
+    if (t._wakeYes) t._wakeYes();
+    if (t.dir === 'send' && (was === 'active' || t._talk)) setTimeout(() => link.close(), 1500).unref();
     else link.close();
   }
+  // The person sending has compared the codes.
+  confirm(id) {
+    const t = this.transfers.find((x) => x.id === id);
+    if (t && t.confirm) { t.confirm = false; t._yes = true; if (t._wakeYes) t._wakeYes(); this.changed(); }
+  }
+  sendToAll(files) { for (const p of [...this.peers.values()]) if (!p.old) this.sendTo(p.addrs, p.port, p.name, files, p.id); }
   again(id) {
     const t = this.transfers.find((x) => x.id === id);
     if (!t || !t._files || !Engine.finished(t)) return;
@@ -381,7 +414,7 @@ class Engine extends EventEmitter {
     for (const a of addrs) {
       const { link } = await this.dial(a, port, 3000);
       if (!link) continue;
-      try { await link.writeRaw(Buffer.from(JSON.stringify({ app: 'vegam', v: 1, call: token }))); } catch { link.close(); return; }
+      try { await link.writeRaw(Buffer.from(JSON.stringify({ app: 'vegam', v: PROTO, call: token }))); } catch { link.close(); return; }
       return this.receive(link);
     }
   }
@@ -419,6 +452,7 @@ class Engine extends EventEmitter {
   async sendTo(addrs, port, peerName, files, peerId) {
     const t = this.newTransfer('send', peerName, null);
     Object.assign(t, { _files: files, _peerId: peerId, _addrs: [].concat(addrs), _port: port });
+    t._batch = sha256(JSON.stringify(files.map((f) => [f.name, f.size, f.mtime || 0]))).toString('hex');
     t.files = files.length;
     t.total = files.reduce((a, f) => a + f.size, 0);
     this.changed();
@@ -443,24 +477,55 @@ class Engine extends EventEmitter {
   async attempt(t) {
     const files = t._files, p = this.peers.get(t._peerId);
     let link = null, ask = null;
+    t._talk = false;
     try {
       link = await this.connectTo(p ? p.addrs : t._addrs, p ? p.port : t._port, t._peerId, t);
-      const code = await handshakeSender(link);
-      const offer = { id: this.id, name: this.name, os: this.osName, resume: 1, files: files.map((f) => ({ name: f.name, size: f.size, m: f.mtime || 0 })) };
-      if (t._key) offer.proof = b64(hmac(t._key, link.th));
-      await link.sendJson(offer);
-      const show = () => { if (!Engine.finished(t)) { t.code = code; t.status = 'waiting'; this.changed(); } };
-      if (t._key) ask = setTimeout(show, 2500); else show();
+      const code = await handshakeSender(link, this.id);
+      const who = await link.recvJson(HANDSHAKE_MS);
+      const whoId = String(who.id).slice(0, 64), key = this.pairKey(whoId);
+      if (t._peerId && whoId !== t._peerId) throw new Error('A different device answered. Try again.');
+      const trusted = !!key && same(who.rp, tag(key, 'r', link.th));
+      await link.sendJson({
+        id: this.id, name: this.name, os: this.osName, count: files.length, total: t.total, batch: t._batch,
+        sp: key ? tag(key, 's', link.th) : '', proof: t._key ? tag(t._key, 'resume', link.th) : '',
+        // A device that is not trusted yet learns the file names only after the codes were compared.
+        names: trusted ? files.slice(0, 5).map((f) => f.name) : [],
+      });
+      const show = () => {
+        if (Engine.finished(t)) return;
+        Object.assign(t, { code: trusted ? '' : code, trusted, confirm: !trusted, status: 'waiting', warn: !trusted && (!!key || !!this.pairKey(t._peerId)) });
+        t._yes = trusted;
+        this.changed();
+      };
+      if (t._key && trusted) ask = setTimeout(show, 2500); else show();
       const a = await link.recvJson(DECISION_MS);
       clearTimeout(ask);
       if (!a.accept) {
-        const why = { busy: ['failed', 'The other device is busy. Try again.'], cancelled: ['cancelled', 'Cancelled on the other device'], failed: ['failed', 'The other device could not save the files'] }[a.reason] || ['declined', ''];
+        const why = {
+          busy: ['failed', 'The other device is busy. Try again.'], cancelled: ['cancelled', 'Cancelled on the other device'], failed: ['failed', 'The other device could not save the files'],
+          space: ['failed', `Not enough free space on ${t.peer}.${a.free >= 0 ? ` It has ${size(a.free)} free and this needs ${size(a.need)}.` : ''}`],
+        }[a.reason] || ['declined', ''];
         this.finish(t, ...why);
         return;
       }
+      t._talk = true;
       if (a.complete) { t.bytes = t.total; this.finish(t, 'done'); return; }
-      t._key = a.r ? link.resumeKey : null;
-      let { i, off } = a.from || { i: 0, off: 0 };
+      if (!trusted) {
+        // Both sides must agree: the other person accepted, now this one has to have compared the codes.
+        for (const end = Date.now() + DECISION_MS; !t._yes;) {
+          if (Engine.finished(t)) throw new Error('Cancelled');
+          if (link.dead || link.ended) throw new Error('The other device closed the connection');
+          if (Date.now() > end) throw new Error('The codes were not confirmed in time');
+          await Promise.race([new Promise((r) => { t._wakeYes = r; }), link.event(500).catch(() => {})]);
+        }
+        this.trust(whoId, link.pairKey, String(who.name || t.peer).slice(0, 40), String(who.os || '').slice(0, 12));
+        t.trusted = true;
+      }
+      if (Engine.finished(t)) throw new Error('Cancelled');
+      await link.sendJson({ files: files.map((f) => ({ name: f.name, size: f.size })) });
+      const start = await link.recvJson(60000);
+      t._key = link.resumeKey;
+      let { i, off } = start.from || {};
       if (!Number.isInteger(i) || i < 0 || i > files.length || !Number.isSafeInteger(off) || off < 0 || off > (i < files.length ? files[i].size : 0)) throw new Error('Unexpected data from the other device');
       t.bytes = files.slice(0, i).reduce((x, f) => x + f.size, 0) + off;
       if (!Engine.finished(t)) t.status = 'active';
@@ -487,7 +552,7 @@ class Engine extends EventEmitter {
       if (!d.done) throw new Error('The other device could not save the files');
       this.finish(t, 'done');
     } catch (e) {
-      if (link && !link.dead && !e.net && t._key) await link.sendJson({ cancel: true }).catch(() => {});
+      if (link && !link.dead && !e.net && link.txKey) await link.sendJson({ cancel: true }).catch(() => {});
       throw e;
     } finally {
       clearTimeout(ask);
@@ -496,9 +561,11 @@ class Engine extends EventEmitter {
   }
 
   async incoming(sock) {
+    if (this.open >= 30) { sock.destroy(); return; }
     const link = new Link(sock);
     let h;
-    try { h = await readHello(link); } catch { link.close(); return; }
+    this.open++;
+    try { h = await readHello(link); } catch { link.close(); return; } finally { this.open--; }
     if (h && typeof h.call === 'string') {
       const take = this.calls.get(h.call);
       this.calls.delete(h.call);
@@ -511,21 +578,20 @@ class Engine extends EventEmitter {
   async receive(link, hello) {
     let t = null, ses = null, fh = null, batch = '', release = () => {};
     try {
-      const code = await handshakeReceiver(link, hello || await readHello(link));
+      const h = hello || await readHello(link);
+      const code = await handshakeReceiver(link, h);
+      const from = h.id.slice(0, 64), key = this.pairKey(from);
+      await link.sendJson({ id: this.id, name: this.name, os: this.osName, rp: key ? tag(key, 'r', link.th) : '' });
       const o = await link.recvJson(HANDSHAKE_MS);
-      const files = o.files;
-      if (!Array.isArray(files) || !files.length || files.length > MAX_FILES ||
-          !files.every((f) => f && typeof f.name === 'string' && Number.isSafeInteger(f.size) && f.size >= 0)) {
-        throw new Error('Unexpected data from the other device');
-      }
-      const refuse = async (reason) => { await link.sendJson({ accept: false, reason }); link.finish(); };
-      const total = files.reduce((a, f) => a + f.size, 0);
-      batch = sha256(JSON.stringify([String(o.id), files.map((f) => [f.name, f.size, Number(f.m) || 0])])).toString('hex');
+      const trusted = !!key && same(o.sp, tag(key, 's', link.th));
+      const { count, total } = o;
+      if (o.id !== h.id || !Number.isInteger(count) || count < 1 || count > MAX_FILES || !Number.isSafeInteger(total) || total < 0) throw new Error('Unexpected data from the other device');
+      const refuse = async (reason, more) => { await link.sendJson({ accept: false, reason, ...more }); link.finish(); };
+      batch = sha256(from, '|', String(o.batch)).toString('hex');
+      const peer = String(o.name || 'Device').slice(0, 40), os = String(o.os || '').slice(0, 12);
 
       // Same transfer, new connection: proven with a key only the accepted sender has.
-      if (typeof o.proof === 'string') {
-        ses = this.sessions.find((x) => x.batch === batch && b64(hmac(x.key, link.th)) === o.proof) || null;
-      }
+      if (o.proof) ses = this.sessions.find((x) => x.batch === batch && x.key && same(o.proof, tag(x.key, 'resume', link.th))) || null;
       if (ses && ses.status === 'done') { await link.sendJson({ accept: true, complete: true }); link.finish(); return; }
       if (ses && ses.status !== 'live') { await refuse(ses.status); return; }
       if (ses) {
@@ -535,35 +601,51 @@ class Engine extends EventEmitter {
         if (ses.status !== 'live') { await refuse(ses.status); return; }
         t = ses.t;
       } else {
-        if (this.offer || this.sessions.some((x) => x.batch === batch && x.busy)) { await refuse('busy'); return; }
-        const j = o.resume ? this.journal[batch] : null;
-        const at = j ? await this.position(j, files) : { have: 0 };
-        const peer = String(o.name || 'Device').slice(0, 40);
-        const ok = await this.ask(link, { peer, os: String(o.os || '').slice(0, 12), code, files: files.length, total, have: at.have, names: files.slice(0, 5).map((f) => safeParts(f.name).join('/')) });
+        if (this.offers.length >= 5 || this.sessions.some((x) => x.batch === batch && x.busy)) { await refuse('busy'); return; }
+        const have = Math.min(total, await this.stored(batch));
+        const coming = this.transfers.filter((x) => x.dir === 'receive' && !Engine.finished(x)).reduce((a, x) => a + x.total - x.bytes, 0);
+        const free = await this.freeSpace().catch(() => Infinity) - coming;
+        if (total - have > free - SPARE) {
+          await refuse('space', trusted ? { need: total - have, free: Math.max(0, free - SPARE) } : {});
+          const f = this.newTransfer('receive', peer, null);
+          Object.assign(f, { total, files: count });
+          this.finish(f, 'failed', `Not enough free space here. This needs ${size(total - have)} and ${size(Math.max(0, free - SPARE))} is free.`);
+          return;
+        }
+        const names = Array.isArray(o.names) ? o.names.slice(0, 5).map((n) => safeParts(n).join('/')) : [];
+        const ok = await this.ask(link, { peer, os, code: trusted ? '' : code, trusted, warn: !trusted && !!key, files: count, total, have, names });
         if (link.dead || link.ended) return;
         if (!ok) { await refuse(); return; }
         for (const x of this.sessions.filter((y) => y.batch === batch)) { clearTimeout(x.timer); if (x.status === 'live') this.finish(x.t, 'cancelled'); }
         this.sessions = this.sessions.filter((x) => x.batch !== batch);
         t = this.newTransfer('receive', peer, link);
-        Object.assign(t, { code, total, files: files.length });
+        Object.assign(t, { code: trusted ? '' : code, trusted, total, files: count, status: 'checking' });
         ses = { batch, t, status: 'live' };
         this.sessions.unshift(ses);
         this.sessions = this.sessions.filter((x, i) => i < 30 || x.busy);
       }
       t.link = ses.link = link;
       t._session = ses;
-      ses.key = link.resumeKey;
       ses.busy = true;
       ses.idle = new Promise((r) => { release = r; });
-      ses.resumable = !!o.resume;
+      this.changed();
 
+      await link.sendJson({ accept: true });
+      const list = await link.recvJson(DECISION_MS);
+      if (list.cancel) { this.finish(t, 'cancelled', 'Cancelled on the other device'); throw new Error('Cancelled'); }
+      const files = list.files;
+      // What arrives must be what was agreed to.
+      if (!Array.isArray(files) || files.length !== count || !files.every((f) => f && typeof f.name === 'string' && Number.isSafeInteger(f.size) && f.size >= 0) || files.reduce((a, f) => a + f.size, 0) !== total) {
+        throw new Error('Unexpected data from the other device');
+      }
+      if (!trusted) { this.trust(from, link.pairKey, peer, os); t.trusted = true; }
+      ses.key = link.resumeKey;
       await fs.promises.mkdir(this.saveDir, { recursive: true });
-      if (!o.resume) this.discard(batch);
       const j = this.journal[batch] || (this.journal[batch] = { i: 0, part: null, tops: {}, ts: 0 });
       j.ts = Date.now();
       let { i, off, have } = await this.position(j, files);
       t.bytes = have; t.status = 'active'; t._t = 0; t.speed = 0;
-      await link.sendJson({ accept: true, r: 1, from: { i, off } });
+      await link.sendJson({ from: { i, off } });
       this.saveJournal(true);
       this.changed();
       for (; i < files.length; i++, off = 0) {
@@ -588,8 +670,8 @@ class Engine extends EventEmitter {
           this.progress(t, m.body.length);
         }
         await fh.close(); fh = null;
-        await fs.promises.rename(j.part, uniquePath(want));
-        j.part = null; j.i = i + 1;
+        fs.renameSync(j.part, uniquePath(want)); // in one step, so two transfers cannot pick the same name
+        j.part = null; j.i = i + 1; j.done = (j.done || 0) + files[i].size;
       }
       ses.status = 'done';
       delete this.journal[batch];
@@ -602,7 +684,7 @@ class Engine extends EventEmitter {
       link.close();
       if (!t || !ses || ses.link !== link) return;
       if (this.stopping) this.saveJournal(true);
-      else if (e.net && ses.resumable && ses.status === 'live' && !Engine.finished(t)) {
+      else if (e.net && ses.key && ses.status === 'live' && !Engine.finished(t)) {
         t.status = 'paused'; t.speed = 0; t._t = 0;
         this.saveJournal(true);
         ses.timer = setTimeout(() => this.finish(t, 'failed', 'Connection lost. Send it again and it continues from here.'), RETRY_MS + 30000);
@@ -626,17 +708,25 @@ class Engine extends EventEmitter {
       if (st && i < files.length && st.size <= files[i].size) off = st.size;
       else { if (st) await fs.promises.unlink(j.part).catch(() => {}); j.part = null; }
     }
-    return { i, off, have: files.slice(0, i).reduce((a, f) => a + f.size, 0) + off };
+    j.done = files.slice(0, i).reduce((a, f) => a + f.size, 0);
+    return { i, off, have: j.done + off };
+  }
+  // Bytes of this batch already here from an earlier try.
+  async stored(batch) {
+    const j = this.journal[batch];
+    if (!j) return 0;
+    const st = j.part ? await fs.promises.stat(j.part).catch(() => null) : null;
+    return (j.done || 0) + (st ? st.size : 0);
   }
 
   ask(link, info) {
     return new Promise((resolve) => {
-      const id = 'o' + (++this.seq);
-      const settle = (v) => {
-        if (!this.offer || this.offer.view.id !== id) return;
+      const id = 'o' + (++this.seq), offer = { view: { id, ...info } };
+      const settle = offer.settle = (v) => {
+        if (!this.offers.includes(offer)) return;
         clearTimeout(timer);
         link.waiters.delete(gone);
-        this.offer = null;
+        this.offers = this.offers.filter((x) => x !== offer);
         this.changed();
         resolve(v);
       };
@@ -644,20 +734,20 @@ class Engine extends EventEmitter {
       const timer = setTimeout(() => settle(false), DECISION_MS - 20000);
       link.waiters.add(gone);
       link.sock.read(0);
-      this.offer = { view: { id, ...info }, settle };
-      this.emit('offer', this.offer.view);
+      this.offers.push(offer);
+      this.emit('offer', offer.view);
       this.changed();
       gone();
     });
   }
-  answer(id, yes) { if (this.offer && this.offer.view.id === id) this.offer.settle(!!yes); }
+  answer(id, yes) { const o = this.offers.find((x) => x.view.id === id); if (o) o.settle(!!yes); }
 
   async stop() {
     clearInterval(this.timer);
     this.stopping = true; // unfinished incoming files stay, to continue next time
     for (const t of this.transfers) if (t.dir === 'send') this.cancel(t.id); else if (t.link) t.link.close();
     for (const x of this.sessions) clearTimeout(x.timer);
-    if (this.offer) this.offer.settle(false);
+    for (const o of [...this.offers]) o.settle(false);
     this.broadcast('bye');
     await new Promise((r) => setTimeout(r, 80));
     try { this.udp.close(); } catch {}
@@ -678,7 +768,7 @@ async function collect(paths) {
   const walk = async (p, name) => {
     const st = await fs.promises.lstat(p);
     if (st.isFile()) out.push({ name, size: st.size, mtime: Math.floor(st.mtimeMs), path: p });
-    else if (st.isDirectory()) for (const n of (await fs.promises.readdir(p)).sort()) await walk(path.join(p, n), name + '/' + n);
+    else if (st.isDirectory()) for (const n of (await fs.promises.readdir(p)).sort()) if (!JUNK.test(n)) await walk(path.join(p, n), name + '/' + n);
     if (out.length > MAX_FILES) throw new Error(`That is more than ${MAX_FILES} files. Zip the folder and send the zip.`);
   };
   for (const p of paths) await walk(p, path.basename(p));

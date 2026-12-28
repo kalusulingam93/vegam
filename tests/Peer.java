@@ -25,6 +25,10 @@ public class Peer {
             public void saveJournal(String j) { try { Files.write(Paths.get(a[0] + ".json"), j.getBytes("UTF-8")); } catch (IOException e) { } }
             public void onState() { synchronized (last) { String s = e[0].state().toString(); if (!s.equals(last[0])) { last[0] = s; System.out.println(s); } } }
             public void onOffer(String p, int n) { }
+            public void onReceived(String p, int n, boolean ok) { }
+            public long freeSpace() { return Long.getLong("free", dir.toFile().getUsableSpace()); }
+            public String loadPairs() { try { return new String(Files.readAllBytes(Paths.get(a[0] + "-pairs.json")), "UTF-8"); } catch (IOException e) { return "{}"; } }
+            public void savePairs(String j) { try { Files.write(Paths.get(a[0] + "-pairs.json"), j.getBytes("UTF-8")); } catch (IOException e) { } }
         });
         e[0].start();
         BufferedReader r = new BufferedReader(new InputStreamReader(System.in, "UTF-8")); String l;
@@ -32,11 +36,13 @@ public class Peer {
             String[] c = l.split("\t");
             if (c[0].equals("yes") || c[0].equals("no")) e[0].answer(e[0].state().getJSONObject("offer").getString("id"), c[0].equals("yes"));
             if (c[0].equals("cancel")) e[0].cancel(e[0].state().getJSONArray("transfers").getJSONObject(0).getString("id"));
-            if (c[0].equals("send")) { List<Engine.Source> fs = new ArrayList<>();
+            if (c[0].equals("confirm")) e[0].confirm(e[0].state().getJSONArray("transfers").getJSONObject(0).getString("id"));
+            if (c[0].equals("forget")) e[0].forget(c[1]);
+            if (c[0].equals("send") || c[0].equals("all")) { List<Engine.Source> fs = new ArrayList<>();
                 for (int i = 2; i < c.length; i++) { File f = new File(c[i]); fs.add(new Engine.Source() {
                     public String name() { return f.getName(); } public long size() { return f.length(); } public long modified() { return f.lastModified(); }
                     public InputStream open() throws Exception { return new FileInputStream(f); } }); }
-                e[0].sendToPeer(c[1], fs); }
+                if (c[0].equals("all")) e[0].sendToAll(fs); else e[0].sendToPeer(c[1], fs); }
             if (c[0].equals("quit")) { e[0].stop(); Thread.sleep(300); System.exit(0); }
         }
     }

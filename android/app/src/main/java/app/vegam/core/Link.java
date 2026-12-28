@@ -48,7 +48,8 @@ final class Link {
     private byte[] txBuf = new byte[0], rxBuf = new byte[0], rxPlain = new byte[0];
 
     /** Fingerprint of this handshake, and the key that lets this transfer continue on a later connection. */
-    byte[] th, resumeKey;
+    byte[] th, resumeKey, pairKey;
+    static final int PROTO = 2;
 
     /** Last received message: type, and body at data[1..len). */
     int type, len;
@@ -161,6 +162,7 @@ final class Link {
         th = sha(commit, pubR, nR, pubS, nS);
         byte[] prk = hmac(th, secret);
         resumeKey = hmac(prk, "resume".getBytes(StandardCharsets.US_ASCII));
+        pairKey = hmac(prk, "pair".getBytes(StandardCharsets.US_ASCII));
         SecretKeySpec s2r = new SecretKeySpec(hmac(prk, "s2r".getBytes(StandardCharsets.US_ASCII)), "AES");
         SecretKeySpec r2s = new SecretKeySpec(hmac(prk, "r2s".getBytes(StandardCharsets.US_ASCII)), "AES");
         txKey = sender ? s2r : r2s;
@@ -168,6 +170,18 @@ final class Link {
         long n = ByteBuffer.wrap(hmac(prk, "sas".getBytes(StandardCharsets.US_ASCII))).getInt() & 0xffffffffL;
         return String.format(Locale.ROOT, "%06d", n % 1000000);
     }
+
+    /** Proof that this side knows a key, tied to this one connection. */
+    String tag(byte[] key, String label) throws Exception {
+        byte[] l = label.getBytes(StandardCharsets.US_ASCII);
+        return b64(hmac(key, ByteBuffer.allocate(l.length + th.length).put(l).put(th).array()));
+    }
+
+    static boolean same(String a, String b) {
+        return MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
+    }
+
+    boolean ready() { return txKey != null; }
 
     static String b64(byte[] b) { return Base64.getEncoder().encodeToString(b); }
 
@@ -193,10 +207,10 @@ final class Link {
         return b;
     }
 
-    String handshakeSender() throws Exception {
+    String handshakeSender(String id) throws Exception {
         KeyPair k = newKey();
         byte[] pub = point(k), nonce = random32(), commit = sha(pub, nonce);
-        writeJsonRaw(new JSONObject().put("app", "vegam").put("v", 1).put("commit", b64(commit)));
+        writeJsonRaw(new JSONObject().put("app", "vegam").put("v", PROTO).put("id", id).put("commit", b64(commit)));
         JSONObject r = readJsonRaw();
         byte[] rp = field(r, "pub", 65), rn = field(r, "nonce", 32);
         writeJsonRaw(keyMsg(pub, nonce));
@@ -204,7 +218,7 @@ final class Link {
     }
 
     String handshakeReceiver(JSONObject h) throws Exception {
-        if (!"vegam".equals(h.optString("app")) || h.optInt("v") != 1) throw new IOException("The other device has a different app version");
+        if (!"vegam".equals(h.optString("app")) || h.optInt("v") != PROTO || h.optString("id").isEmpty()) throw new IOException("The other device has a different version of Vegam");
         byte[] commit = field(h, "commit", 32);
         KeyPair k = newKey();
         byte[] pub = point(k), nonce = random32();

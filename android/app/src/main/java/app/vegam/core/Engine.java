@@ -22,6 +22,7 @@ import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -34,11 +35,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Transfer engine with no Android code in it, so it can be tested on a computer. Twin of desktop/engine.js. */
 public final class Engine {
     public static final int UDP_PORT = 47800, TCP_PORT = 47801;
     private static final int MAX_FILES = 20000, DECISION_MS = 150000, IDLE_MS = 15000, PEER_TTL = 10000;
+    /** Free space always left on this phone. */
+    private static final long SPARE = 50_000_000L;
     /** How long a cut transfer keeps trying to reconnect by itself. */
     private static final int RETRY_MS = 120000;
     /** How long unfinished files are kept for a later try. */
@@ -70,8 +74,13 @@ public final class Engine {
         String freeFolder(String name);
         String loadJournal();
         void saveJournal(String json);
+        /** Trusted devices. */
+        String loadPairs();
+        void savePairs(String json);
+        long freeSpace();
         void onState();
         void onOffer(String peer, int files);
+        void onReceived(String peer, int files, boolean ok);
     }
 
     private static final class Peer {
@@ -79,6 +88,7 @@ public final class Engine {
         List<String> addrs;
         int port;
         long seen;
+        boolean old;
     }
 
     private static final class Transfer {
@@ -94,6 +104,8 @@ public final class Engine {
         int files, fileIndex;
         double speed;
         volatile Link link;
+        /** confirm: this person still has to compare the codes. talk: the other side is already listening for files. */
+        boolean trusted, confirm, warn, yes, talk;
 
         boolean finished() {
             return status.equals("done") || status.equals("failed") || status.equals("declined") || status.equals("cancelled");
@@ -127,7 +139,11 @@ public final class Engine {
     private final Host host;
     private final Map<String, Peer> peers = new TreeMap<>();
     private final List<Transfer> transfers = new ArrayList<>();
-    private Offer offer;
+    /** Waiting for the person here, first one shown. */
+    private final List<Offer> offers = new ArrayList<>();
+    /** Trusted devices: id -> {key, name, os}. Guarded by this. */
+    private JSONObject pairs = new JSONObject();
+    private final AtomicInteger opening = new AtomicInteger();
     private final List<Session> sessions = new ArrayList<>();
     /** Unfinished incoming transfers by batch: {i, part, tops, ts}. Guarded by this. */
     private JSONObject journal = new JSONObject();
@@ -153,6 +169,7 @@ public final class Engine {
     public void start() throws IOException {
         running = true;
         loadJournal();
+        synchronized (this) { try { pairs = new JSONObject(host.loadPairs()); } catch (Exception e) { pairs = new JSONObject(); } }
         server = new ServerSocket();
         server.setReuseAddress(true);
         try {
@@ -181,7 +198,7 @@ public final class Engine {
         List<String> ids = new ArrayList<>();
         synchronized (this) {
             for (Transfer t : transfers) if (t.dir.equals("send")) ids.add(t.id);
-            if (offer != null) offer.latch.countDown();
+            for (Offer o : offers) o.latch.countDown();
         }
         for (String t : ids) cancel(t);
         List<Link> open = new ArrayList<>();
@@ -245,7 +262,50 @@ public final class Engine {
             }
         }
         for (int k = 0; k < i; k++) have += files.getJSONObject(k).getLong("size");
+        synchronized (this) { j.put("done", have); }
         return new long[]{i, off, have + off};
+    }
+
+    /** Bytes of this batch already here from an earlier try. */
+    private long stored(String batch) {
+        JSONObject j;
+        synchronized (this) { j = journal.optJSONObject(batch); }
+        if (j == null) return 0;
+        String part = j.optString("part");
+        return j.optLong("done") + (part.isEmpty() ? 0 : Math.max(0, host.partSize(part)));
+    }
+
+    // ---- trusted devices ----
+
+    private synchronized byte[] pairKey(String pid) {
+        JSONObject p = pid == null ? null : pairs.optJSONObject(pid);
+        return p == null ? null : Base64.getDecoder().decode(p.optString("key"));
+    }
+
+    private void trust(String pid, byte[] key, String peer, String os) throws JSONException {
+        String text;
+        synchronized (this) {
+            pairs.put(pid, new JSONObject().put("key", Link.b64(key)).put("name", peer).put("os", os));
+            text = pairs.toString();
+        }
+        host.savePairs(text);
+        host.onState();
+    }
+
+    public void forget(String pid) {
+        String text;
+        synchronized (this) { pairs.remove(pid); text = pairs.toString(); }
+        host.savePairs(text);
+        host.onState();
+    }
+
+    /** The person sending has compared the codes. */
+    public void confirm(String tid) {
+        synchronized (this) {
+            for (Transfer t : transfers) if (t.id.equals(tid) && t.confirm) { t.confirm = false; t.yes = true; }
+            notifyAll();
+        }
+        host.onState();
     }
 
     // ---- discovery ----
@@ -269,7 +329,7 @@ public final class Engine {
         try {
             JSONArray ips = new JSONArray();
             for (InterfaceAddress a : interfaces()) if (ips.length() < 8) ips.put(a.getAddress().getHostAddress());
-            byte[] b = new JSONObject().put("ips", ips).put("to", peerId).put("token", token).put("app", "vegam").put("v", 1).put("kind", kind).put("id", id)
+            byte[] b = new JSONObject().put("ips", ips).put("to", peerId).put("token", token).put("app", "vegam").put("v", 1).put("p", Link.PROTO).put("kind", kind).put("id", id)
                     .put("name", name).put("os", osName).put("port", port).toString().getBytes(StandardCharsets.UTF_8);
             udp.send(new DatagramPacket(b, b.length, to, UDP_PORT));
         } catch (Exception ignored) { }
@@ -351,7 +411,7 @@ public final class Engine {
                     } else if (peers.containsKey(pid) || peers.size() < 200) {
                         Peer q = new Peer();
                         q.id = pid; q.name = cut(m.optString("name", "Device"), 40); q.os = cut(m.optString("os"), 12);
-                        q.addrs = addrs; q.port = pport; q.seen = System.currentTimeMillis();
+                        q.addrs = addrs; q.port = pport; q.old = m.optInt("p") != Link.PROTO; q.seen = System.currentTimeMillis();
                         peers.put(pid, q);
                     }
                 }
@@ -376,17 +436,26 @@ public final class Engine {
         try {
             JSONArray ips = new JSONArray(), ps = new JSONArray(), ts = new JSONArray();
             for (InterfaceAddress a : interfaces()) ips.put(a.getAddress().getHostAddress());
-            for (Peer p : peers.values()) ps.put(new JSONObject().put("id", p.id).put("name", p.name).put("os", p.os).put("addr", p.addrs.get(0)));
+            for (Peer p : peers.values()) {
+                ps.put(new JSONObject().put("id", p.id).put("name", p.name).put("os", p.os).put("addr", p.addrs.get(0)).put("old", p.old).put("trusted", pairs.has(p.id)));
+            }
+            JSONArray known = new JSONArray();
+            for (java.util.Iterator<String> i = pairs.keys(); i.hasNext(); ) {
+                String k = i.next();
+                JSONObject p = pairs.getJSONObject(k);
+                known.put(new JSONObject().put("id", k).put("name", p.optString("name")).put("os", p.optString("os")));
+            }
             for (Transfer t : transfers) {
                 ts.put(new JSONObject().put("id", t.id).put("dir", t.dir).put("peer", t.peer).put("status", t.status)
                         .put("code", t.code).put("bytes", t.bytes).put("total", t.total).put("files", t.files)
                         .put("fileIndex", t.fileIndex).put("current", t.current).put("speed", t.speed).put("secs", t.secs).put("error", t.error)
+                        .put("trusted", t.trusted).put("confirm", t.confirm).put("warn", t.warn)
                         .put("again", t.src != null && t.finished() && !t.status.equals("done")));
             }
             return new JSONObject()
                     .put("self", new JSONObject().put("name", name).put("os", osName).put("ips", ips).put("port", port))
                     .put("peers", ps).put("transfers", ts).put("notice", notice)
-                    .put("offer", offer == null ? JSONObject.NULL : offer.view);
+                    .put("offer", offers.isEmpty() ? JSONObject.NULL : offers.get(0).view).put("trusted", known);
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
@@ -394,7 +463,7 @@ public final class Engine {
 
     public synchronized boolean active() {
         for (Transfer t : transfers) if (!t.finished()) return true;
-        return offer != null;
+        return !offers.isEmpty();
     }
 
     private synchronized Transfer newTransfer(String dir, String peer, Link link) {
@@ -417,9 +486,11 @@ public final class Engine {
                 t.secs = Math.max(1, System.currentTimeMillis() - t.t0) / 1000.0;
                 t.speed = t.moved / t.secs;
             }
-            t.status = status; t.error = error;
+            t.status = status; t.error = error; t.confirm = false;
+            notifyAll();
         }
         host.onState();
+        if (t.dir.equals("receive") && !status.equals("cancelled")) host.onReceived(t.peer, t.files, status.equals("done"));
     }
 
     private void progress(Transfer t, int n) {
@@ -450,7 +521,7 @@ public final class Engine {
         Session x = hit.session;
         Link l = hit.link;
         // Mid-send, the send loop first tells the other side; closing later is the fallback if it is stuck.
-        long wait = hit.dir.equals("send") && was.equals("active") ? 1500 : 0;
+        long wait = hit.dir.equals("send") && (was.equals("active") || hit.talk) ? 1500 : 0;
         // Closing a socket is network work, which Android forbids on the screen thread.
         pool.execute(() -> {
             if (x != null) {
@@ -492,9 +563,7 @@ public final class Engine {
 
     public void answer(String oid, boolean yes) {
         synchronized (this) {
-            if (offer == null || !oid.equals(offer.view.optString("id"))) return;
-            offer.yes = yes;
-            offer.latch.countDown();
+            for (Offer o : offers) if (oid.equals(o.view.optString("id"))) { o.yes = yes; o.latch.countDown(); }
         }
     }
 
@@ -504,6 +573,12 @@ public final class Engine {
         Peer p;
         synchronized (this) { p = peers.get(peerId); }
         if (p != null) pool.execute(() -> sendTo(p.addrs, p.port, p.name, files, p.id));
+    }
+
+    public void sendToAll(List<? extends Source> files) {
+        List<Peer> all;
+        synchronized (this) { all = new ArrayList<>(peers.values()); }
+        for (Peer p : all) if (!p.old) pool.execute(() -> sendTo(p.addrs, p.port, p.name, files, p.id));
     }
 
     public void sendToAddress(String addr, List<? extends Source> files) {
@@ -528,7 +603,7 @@ public final class Engine {
             Link l;
             try { l = dial(a, toPort, 3000); } catch (Exception e) { continue; }
             try {
-                l.writeJsonRaw(new JSONObject().put("app", "vegam").put("v", 1).put("call", token));
+                l.writeJsonRaw(new JSONObject().put("app", "vegam").put("v", Link.PROTO).put("call", token));
             } catch (Exception e) { l.close(); return; }
             receive(l, null);
             return;
@@ -602,18 +677,35 @@ public final class Engine {
             link = connectTo(p != null ? p.addrs : t.addrs, p != null ? p.port : t.port, t.peerId, t);
             t.link = link;
             if (t.finished()) return;
-            String code = link.handshakeSender();
-            JSONArray list = new JSONArray();
-            for (Source f : files) list.put(new JSONObject().put("name", f.name()).put("size", f.size()).put("m", f.modified()));
-            JSONObject offerMsg = new JSONObject().put("id", id).put("name", name).put("os", osName).put("resume", 1).put("files", list);
-            if (t.key != null) offerMsg.put("proof", Link.b64(Link.hmac(t.key, link.th)));
-            link.sendJson(offerMsg);
+            String code = link.handshakeSender(id);
+            JSONObject who = link.recvJson(Link.HANDSHAKE_MS);
+            String whoId = cut(who.getString("id"), 64);
+            byte[] key = pairKey(whoId);
+            if (t.peerId != null && !whoId.equals(t.peerId)) throw new IOException("A different device answered. Try again.");
+            boolean trusted = key != null && Link.same(who.optString("rp"), link.tag(key, "r"));
+            // A device that is not trusted yet learns the file names only after the codes were compared.
+            JSONArray names = new JSONArray(), list = new JSONArray();
+            StringBuilder sig = new StringBuilder();
+            for (Source f : files) {
+                if (trusted && names.length() < 5) names.put(f.name());
+                list.put(new JSONObject().put("name", f.name()).put("size", f.size()));
+                sig.append(JSONObject.quote(f.name())).append(f.size()).append(',').append(f.modified());
+            }
+            link.sendJson(new JSONObject().put("id", id).put("name", name).put("os", osName).put("count", files.size()).put("total", t.total)
+                    .put("batch", Link.b64(Link.sha(sig.toString().getBytes(StandardCharsets.UTF_8)))).put("names", names)
+                    .put("sp", key == null ? "" : link.tag(key, "s")).put("proof", t.key == null ? "" : link.tag(t.key, "resume")));
             CountDownLatch answered = new CountDownLatch(1);
             Runnable show = () -> {
-                synchronized (this) { if (!t.finished()) { t.code = code; t.status = "waiting"; } }
+                synchronized (this) {
+                    if (!t.finished()) {
+                        t.code = trusted ? "" : code; t.trusted = trusted; t.confirm = !trusted; t.yes = trusted;
+                        t.warn = !trusted && (key != null || pairKey(t.peerId) != null);
+                        t.status = "waiting";
+                    }
+                }
                 host.onState();
             };
-            if (t.key == null) show.run();
+            if (t.key == null || !trusted) show.run();
             else pool.execute(() -> {
                 // A known transfer is answered at once. If not, the other person is being asked again.
                 try { if (!answered.await(2500, TimeUnit.MILLISECONDS)) show.run(); } catch (InterruptedException ignored) { }
@@ -625,6 +717,8 @@ public final class Engine {
                     case "busy": finish(t, "failed", "The other device is busy. Try again."); break;
                     case "cancelled": finish(t, "cancelled", "Cancelled on the other device"); break;
                     case "failed": finish(t, "failed", "The other device could not save the files"); break;
+                    case "space": finish(t, "failed", "Not enough free space on " + t.peer + "."
+                            + (a.has("free") ? " It has " + size(a.getLong("free")) + " free and this needs " + size(a.getLong("need")) + "." : "")); break;
                     default: finish(t, "declined", "");
                 }
                 return;
@@ -634,8 +728,23 @@ public final class Engine {
                 finish(t, "done", "");
                 return;
             }
-            t.key = a.optInt("r") == 1 ? link.resumeKey : null;
-            JSONObject from = a.optJSONObject("from");
+            t.talk = true;
+            if (!trusted) {
+                // Both sides must agree: the other person accepted, now this one has to have compared the codes.
+                long end = System.currentTimeMillis() + DECISION_MS;
+                while (true) {
+                    synchronized (this) { if (!t.yes && !t.finished()) wait(200); if (t.yes) break; }
+                    if (t.finished()) throw new IOException("Cancelled");
+                    if (link.goneWithin(1)) throw new IOException("The other device closed the connection");
+                    if (System.currentTimeMillis() > end) throw new IOException("The codes were not confirmed in time");
+                }
+                trust(whoId, link.pairKey, cut(who.optString("name", t.peer), 40), cut(who.optString("os"), 12));
+                synchronized (this) { t.trusted = true; }
+            }
+            if (t.finished()) throw new IOException("Cancelled");
+            link.sendJson(new JSONObject().put("files", list));
+            JSONObject from = link.recvJson(60000).optJSONObject("from");
+            t.key = link.resumeKey;
             int i = from == null ? 0 : from.getInt("i");
             long off = from == null ? 0 : from.getLong("off");
             if (i < 0 || i > files.size() || off < 0 || off > (i < files.size() ? files.get(i).size() : 0)) throw new IOException("Unexpected data from the other device");
@@ -673,9 +782,10 @@ public final class Engine {
             if (!link.recvJson(60000).optBoolean("done")) throw new IOException("The other device could not save the files");
             finish(t, "done", "");
         } catch (Exception e) {
-            if (link != null && t.key != null && !isNet(e)) sayCancelled(link);
+            if (link != null && link.ready() && !isNet(e)) sayCancelled(link);
             throw e;
         } finally {
+            t.talk = false;
             if (link != null) link.close();
         }
     }
@@ -717,8 +827,12 @@ public final class Engine {
     private void incoming(Socket s) {
         Link l = null;
         try {
-            l = new Link(s);
-            JSONObject h = l.readJsonRaw();
+            JSONObject h;
+            try {
+                if (opening.incrementAndGet() > 30) throw new IOException("Too many connections");
+                l = new Link(s);
+                h = l.readJsonRaw();
+            } finally { opening.decrementAndGet(); }
             String token = h.optString("call");
             if (token.isEmpty()) { receive(l, h); return; }
             CompletableFuture<Link> f = calls.remove(token);
@@ -729,8 +843,10 @@ public final class Engine {
         }
     }
 
-    private void refuse(Link link, String reason) throws Exception {
-        link.sendJson(new JSONObject().put("accept", false).put("reason", reason));
+    private void refuse(Link link, String reason) throws Exception { refuse(link, new JSONObject().put("reason", reason)); }
+
+    private void refuse(Link link, JSONObject why) throws Exception {
+        link.sendJson(why.put("accept", false));
         link.goneWithin(1500);
     }
 
@@ -739,11 +855,11 @@ public final class Engine {
         Offer mine = new Offer();
         boolean busy;
         synchronized (this) {
-            busy = offer != null || !running;
+            busy = offers.size() >= 5 || !running;
             for (Session x : sessions) if (x.busy && x.batch.equals(batch)) busy = true;
             if (!busy) {
                 mine.view = view.put("id", "o" + (++seq));
-                offer = mine;
+                offers.add(mine);
             }
         }
         if (busy) { refuse(link, "busy"); return false; }
@@ -754,7 +870,7 @@ public final class Engine {
             long end = System.currentTimeMillis() + DECISION_MS - 20000;
             while (!gone && System.currentTimeMillis() < end && !mine.latch.await(1, TimeUnit.MILLISECONDS)) gone = link.goneWithin(250);
         } finally {
-            synchronized (this) { offer = null; }
+            synchronized (this) { offers.remove(mine); }
             host.onState();
         }
         if (gone) return false;
@@ -767,32 +883,25 @@ public final class Engine {
         Session ses = null;
         Sink sink = null;
         String batch = "";
-        boolean resumable = false;
         try {
-            String code = link.handshakeReceiver(hello != null ? hello : link.readJsonRaw());
+            JSONObject h = hello != null ? hello : link.readJsonRaw();
+            String code = link.handshakeReceiver(h);
+            String sender = cut(h.getString("id"), 64);
+            byte[] key = pairKey(sender);
+            link.sendJson(new JSONObject().put("id", id).put("name", name).put("os", osName).put("rp", key == null ? "" : link.tag(key, "r")));
             JSONObject o = link.recvJson(Link.HANDSHAKE_MS);
-            JSONArray files = o.getJSONArray("files");
-            int n = files.length();
-            if (n < 1 || n > MAX_FILES) throw new IOException("Unexpected data from the other device");
-            long total = 0;
-            JSONArray names = new JSONArray();
-            StringBuilder sig = new StringBuilder(JSONObject.quote(o.optString("id")));
-            for (int i = 0; i < n; i++) {
-                JSONObject f = files.getJSONObject(i);
-                long z = f.getLong("size");
-                if (z < 0 || z > (1L << 53)) throw new IOException("Unexpected data from the other device");
-                total += z;
-                sig.append(JSONObject.quote(f.getString("name"))).append(z).append(',').append(f.optLong("m"));
-                if (i < 5) names.put(String.join("/", safeParts(f.getString("name"))));
-            }
-            batch = Link.b64(Link.sha(sig.toString().getBytes(StandardCharsets.UTF_8)));
-            resumable = o.optInt("resume") == 1;
+            boolean trusted = key != null && Link.same(o.optString("sp"), link.tag(key, "s"));
+            int n = o.getInt("count");
+            long total = o.getLong("total");
+            if (!h.getString("id").equals(o.optString("id")) || n < 1 || n > MAX_FILES || total < 0 || total > (1L << 53)) throw new IOException("Unexpected data from the other device");
+            batch = Link.b64(Link.sha((sender + "|" + o.getString("batch")).getBytes(StandardCharsets.UTF_8)));
+            String peer = cut(o.optString("name", "Device"), 40), os = cut(o.optString("os"), 12);
 
             // Same transfer, new connection: proven with a key only the accepted sender has.
             String proof = o.optString("proof");
             synchronized (this) {
                 for (Session x : sessions) {
-                    if (!proof.isEmpty() && x.batch.equals(batch) && x.key != null && Link.b64(Link.hmac(x.key, link.th)).equals(proof)) ses = x;
+                    if (!proof.isEmpty() && x.batch.equals(batch) && x.key != null && Link.same(proof, link.tag(x.key, "resume"))) ses = x;
                 }
             }
             if (ses != null) {
@@ -806,13 +915,21 @@ public final class Engine {
                 if (!ses.status.equals("live")) { refuse(link, ses.status); return; }
                 t = ses.t;
             } else {
-                JSONObject old;
-                synchronized (this) { old = resumable ? journal.optJSONObject(batch) : null; }
-                boolean inUse = false;
-                synchronized (this) { for (Session x : sessions) if (x.busy && x.batch.equals(batch)) inUse = true; }
-                String peer = cut(o.optString("name", "Device"), 40);
-                JSONObject view = new JSONObject().put("peer", peer).put("os", cut(o.optString("os"), 12)).put("code", code)
-                        .put("files", n).put("total", total).put("names", names).put("have", old == null || inUse ? 0 : position(old, files)[2]);
+                long have = Math.min(total, stored(batch)), free = host.freeSpace() - SPARE;
+                synchronized (this) { for (Transfer x : transfers) if (x.dir.equals("receive") && !x.finished()) free -= x.total - x.bytes; }
+                if (total - have > free) {
+                    JSONObject why = new JSONObject().put("reason", "space");
+                    if (trusted) why.put("need", total - have).put("free", Math.max(0, free));
+                    Transfer f = newTransfer("receive", peer, null);
+                    synchronized (this) { f.total = total; f.files = n; }
+                    finish(f, "failed", "Not enough free space here. This needs " + size(total - have) + " and " + size(Math.max(0, free)) + " is free.");
+                    refuse(link, why);
+                    return;
+                }
+                JSONArray names = new JSONArray(), sent = o.optJSONArray("names");
+                for (int i = 0; sent != null && i < Math.min(5, sent.length()); i++) names.put(String.join("/", safeParts(sent.getString(i))));
+                JSONObject view = new JSONObject().put("peer", peer).put("os", os).put("code", trusted ? "" : code).put("trusted", trusted).put("warn", !trusted && key != null)
+                        .put("files", n).put("total", total).put("names", names).put("have", have);
                 if (!ask(link, view, peer, n, batch)) return;
                 List<Transfer> replaced = new ArrayList<>();
                 synchronized (this) {
@@ -827,16 +944,33 @@ public final class Engine {
                 ses = new Session();
                 ses.batch = batch;
                 ses.t = t;
-                synchronized (this) { sessions.add(0, ses); t.code = code; t.total = total; t.files = n; }
+                synchronized (this) { sessions.add(0, ses); t.code = trusted ? "" : code; t.trusted = trusted; t.total = total; t.files = n; t.status = "checking"; }
             }
             synchronized (this) {
                 t.link = ses.link = link;
                 t.session = ses;
-                ses.key = link.resumeKey;
                 ses.busy = true;
                 ses.expires = 0;
             }
-            if (!resumable) discard(batch);
+            host.onState();
+            link.sendJson(new JSONObject().put("accept", true));
+            JSONObject reply = link.recvJson(DECISION_MS);
+            if (reply.optBoolean("cancel")) { finish(t, "cancelled", "Cancelled on the other device"); throw new IOException("Cancelled"); }
+            // What arrives must be what was agreed to.
+            JSONArray files = reply.getJSONArray("files");
+            long sum = 0;
+            for (int i = 0; i < files.length(); i++) {
+                long z = files.getJSONObject(i).getLong("size");
+                files.getJSONObject(i).getString("name");
+                if (z < 0 || z > total) throw new IOException("Unexpected data from the other device");
+                sum += z;
+            }
+            if (files.length() != n || sum != total) throw new IOException("Unexpected data from the other device");
+            if (!trusted) {
+                trust(sender, link.pairKey, peer, os);
+                synchronized (this) { t.trusted = true; }
+            }
+            ses.key = link.resumeKey;
             JSONObject j;
             synchronized (this) {
                 j = journal.optJSONObject(batch);
@@ -849,7 +983,7 @@ public final class Engine {
                 t.bytes = at[2]; t.tMark = 0; t.speed = 0;
                 if (!t.finished()) t.status = "active";
             }
-            link.sendJson(new JSONObject().put("accept", true).put("r", 1).put("from", new JSONObject().put("i", at[0]).put("off", off)));
+            link.sendJson(new JSONObject().put("from", new JSONObject().put("i", at[0]).put("off", off)));
             saveJournal(true);
             host.onState();
             for (int i = (int) at[0]; i < n; i++, off = 0) {
@@ -881,7 +1015,7 @@ public final class Engine {
                 sink.out().close();
                 sink.commit();
                 sink = null;
-                synchronized (this) { j.put("part", "").put("i", i + 1); }
+                synchronized (this) { j.put("part", "").put("i", i + 1).put("done", j.optLong("done") + f.getLong("size")); }
             }
             synchronized (this) { ses.status = "done"; journal.remove(batch); }
             saveJournal(true);
@@ -897,7 +1031,7 @@ public final class Engine {
             if (t == null || ses == null || ses.link != link) return;
             if (!running) {
                 saveJournal(true);
-            } else if (isNet(e) && resumable && ses.status.equals("live") && !t.finished()) {
+            } else if (isNet(e) && ses.key != null && ses.status.equals("live") && !t.finished()) {
                 pause(t);
                 synchronized (this) { ses.expires = System.currentTimeMillis() + RETRY_MS + 30000; }
                 saveJournal(true);
@@ -917,6 +1051,14 @@ public final class Engine {
     }
 
     // ---- helpers ----
+
+    private static String size(long n) {
+        String[] u = {"bytes", "KB", "MB", "GB", "TB"};
+        double v = n;
+        int i = 0;
+        for (; v >= 999.5 && i < 4; i++) v /= 1000;
+        return String.format(java.util.Locale.ROOT, i > 0 && v < 9.95 ? "%.1f " : "%.0f ", v) + u[i];
+    }
 
     static String cut(String s, int n) { return s.length() > n ? s.substring(0, n) : s; }
 
