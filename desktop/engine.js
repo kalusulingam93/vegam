@@ -134,8 +134,9 @@ async function handshakeSender(link) {
   return k.code;
 }
 
-async function handshakeReceiver(link) {
-  const h = JSON.parse((await link.readRaw(HANDSHAKE_MS, 4096)).toString('utf8'));
+const readHello = async (link) => JSON.parse((await link.readRaw(HANDSHAKE_MS, 4096)).toString('utf8'));
+
+async function handshakeReceiver(link, h) {
   if (h.app !== 'vegam' || h.v !== 1) throw new Error('The other device has a different app version');
   const commit = Buffer.from(h.commit, 'base64');
   const ec = crypto.createECDH('prime256v1');
@@ -178,11 +179,14 @@ function interfaces() {
     for (const a of list) {
       if (a.family !== 'IPv4' || a.internal) continue;
       const ip = a.address.split('.').map(Number), m = a.netmask.split('.').map(Number);
-      out.push({ ip: a.address, bcast: ip.map((x, i) => (x & m[i]) | (~m[i] & 255)).join('.') });
+      out.push({ ip: a.address, net: ip.map((x, i) => x & m[i]).join('.'), mask: m, bcast: ip.map((x, i) => (x & m[i]) | (~m[i] & 255)).join('.') });
     }
   }
   return out;
 }
+
+const onNet = (ip, i) => ip.split('.').map((x, k) => x & i.mask[k]).join('.') === i.net;
+const isIp = (s) => typeof s === 'string' && net.isIPv4(s);
 
 class Engine extends EventEmitter {
   constructor({ id, name, os: osName, saveDir }) {
@@ -193,10 +197,12 @@ class Engine extends EventEmitter {
     this.offer = null;
     this.notice = '';
     this.seq = 0;
+    this.calls = new Map(); // token -> function that takes the connection we asked for
+    this.answered = new Set();
   }
 
   async start() {
-    this.server = net.createServer({ highWaterMark: CHUNK }, (s) => this.receive(s));
+    this.server = net.createServer({ highWaterMark: CHUNK }, (s) => this.incoming(s));
     const listen = (port) => new Promise((ok, bad) => {
       this.server.once('error', bad);
       this.server.listen(port, '0.0.0.0', () => { this.server.off('error', bad); ok(); });
@@ -216,11 +222,11 @@ class Engine extends EventEmitter {
     this.tick();
   }
 
-  packet(kind) {
-    return Buffer.from(JSON.stringify({ app: 'vegam', v: 1, kind, id: this.id, name: this.name, os: this.osName, port: this.port }));
+  packet(kind, extra) {
+    return Buffer.from(JSON.stringify({ app: 'vegam', v: 1, kind, id: this.id, name: this.name, os: this.osName, port: this.port, ips: interfaces().map((i) => i.ip).slice(0, 8), ...extra }));
   }
-  udpSend(kind, addr, port = UDP_PORT) {
-    try { this.udp.send(this.packet(kind), port, addr, () => {}); } catch {}
+  udpSend(kind, addr, extra) {
+    try { this.udp.send(this.packet(kind, extra), UDP_PORT, addr, () => {}); } catch {}
   }
   broadcast(kind) { for (const i of interfaces()) this.udpSend(kind, i.bcast); }
   tick() {
@@ -237,7 +243,13 @@ class Engine extends EventEmitter {
     const id = m.id.slice(0, 64);
     if (m.kind === 'bye') { this.peers.delete(id); this.changed(); return; }
     if (!this.peers.has(id) && this.peers.size >= 200) return;
-    this.peers.set(id, { id, name: String(m.name || 'Device').slice(0, 40), os: String(m.os || '').slice(0, 12), addr: r.address, port: m.port, seen: Date.now() });
+    // A phone sharing its hotspot can send from its mobile-data address, which cannot be
+    // reached from here, so prefer an address it reports that is on one of our networks.
+    const mine = interfaces();
+    const near = [r.address, ...(Array.isArray(m.ips) ? m.ips.slice(0, 8) : [])].filter((a) => isIp(a) && mine.some((i) => onNet(a, i)));
+    const addrs = [...new Set([...near, r.address])];
+    this.peers.set(id, { id, name: String(m.name || 'Device').slice(0, 40), os: String(m.os || '').slice(0, 12), addr: addrs[0], addrs, port: m.port, seen: Date.now() });
+    if (m.kind === 'call' && m.to === this.id && typeof m.token === 'string') this.callBack(addrs, m.port, m.token.slice(0, 64));
     // Answer directly: some routers drop broadcasts in one direction.
     if (m.kind === 'here') this.udpSend('reply', r.address);
     this.changed();
@@ -290,23 +302,78 @@ class Engine extends EventEmitter {
   // files: [{ name: 'relative/name', size, path }]
   sendToPeer(peerId, files) {
     const p = this.peers.get(peerId);
-    if (p) return this.sendTo(p.addr, p.port, p.name, files);
+    if (p) return this.sendTo(p.addrs, p.port, p.name, files, p.id);
   }
-  async sendTo(addr, port, peerName, files) {
+
+  async dial(addr, port, ms, t) {
     const sock = new net.Socket({ highWaterMark: CHUNK });
     const link = new Link(sock);
-    const t = this.newTransfer('send', peerName, link);
+    if (t) t.link = link;
+    let code = 'ETIMEDOUT';
+    const ok = await new Promise((done) => {
+      const timer = setTimeout(() => done(false), ms);
+      const end = (v) => { clearTimeout(timer); done(v); };
+      sock.once('connect', () => end(true));
+      sock.once('error', (e) => { code = e.code || code; end(false); });
+      sock.once('close', () => end(false));
+      sock.connect(port, addr);
+    });
+    if (ok) return { link };
+    link.close();
+    return { code };
+  }
+
+  // The other device could not connect to us, so we connect to it and it sends over that.
+  async callBack(addrs, port, token) {
+    if (this.answered.has(token)) return;
+    this.answered.add(token);
+    if (this.answered.size > 500) this.answered.clear();
+    for (const a of addrs) {
+      const { link } = await this.dial(a, port, 3000);
+      if (!link) continue;
+      try { await link.writeRaw(Buffer.from(JSON.stringify({ app: 'vegam', v: 1, call: token }))); } catch { link.close(); return; }
+      return this.receive(link);
+    }
+  }
+
+  async connectTo(addrs, port, peerId, t) {
+    const tried = [];
+    for (const a of addrs) {
+      const r = await this.dial(a, port, 4000, t);
+      if (r.link) return r.link;
+      if (Engine.finished(t)) throw new Error('Cancelled');
+      tried.push(`${r.code} ${a}:${port}`);
+    }
+    if (peerId) {
+      const token = crypto.randomBytes(16).toString('hex');
+      let link = null, wake;
+      this.calls.set(token, (l) => { link = l; wake(); });
+      try {
+        for (let i = 0; i < 10 && !link && !Engine.finished(t); i++) {
+          for (const a of addrs) this.udpSend('call', a, { to: peerId, token });
+          await new Promise((r) => { wake = r; if (link) r(); setTimeout(r, 800); });
+        }
+      } finally { this.calls.delete(token); }
+      if (link) {
+        t.link = link;
+        if (Engine.finished(t)) { link.close(); throw new Error('Cancelled'); }
+        return link;
+      }
+    }
+    if (process.platform === 'darwin' && tried.some((x) => /EHOSTUNREACH|EPERM|EACCES/.test(x))) {
+      throw new Error(`This Mac is blocking Vegam. In System Settings > Privacy & Security > Local Network, turn Vegam off and on again, then quit and reopen Vegam. (${tried.join(', ')})`);
+    }
+    throw new Error(`Could not connect. Check that Vegam is open on the other device, both are on the same Wi-Fi, and no VPN is on. (${tried.join(', ')})`);
+  }
+
+  async sendTo(addrs, port, peerName, files, peerId) {
+    const t = this.newTransfer('send', peerName, null);
     t.files = files.length;
     t.total = files.reduce((a, f) => a + f.size, 0);
+    let link = null;
     this.changed();
     try {
-      sock.connect(port, addr);
-      const until = Date.now() + 8000;
-      while (sock.connecting) {
-        if (link.dead || Date.now() > until) break;
-        await Promise.race([new Promise((r) => sock.once('connect', r)), link.event(8000)]);
-      }
-      if (link.dead || sock.connecting) throw new Error('Could not connect. Check that both devices are on the same Wi-Fi and the firewall allows Vegam.');
+      link = await this.connectTo([].concat(addrs), port, peerId, t);
       t.code = await handshakeSender(link);
       await link.sendJson({ id: this.id, name: this.name, os: this.osName, files: files.map((f) => ({ name: f.name, size: f.size })) });
       if (!Engine.finished(t)) t.status = 'waiting';
@@ -338,15 +405,28 @@ class Engine extends EventEmitter {
       this.finish(t, 'done');
     } catch (e) {
       this.finish(t, 'failed', friendly(e));
-    } finally { link.close(); }
+    } finally { if (link) link.close(); }
     return t;
   }
 
-  async receive(sock) {
+  async incoming(sock) {
     const link = new Link(sock);
+    let h;
+    try { h = await readHello(link); } catch { link.close(); return; }
+    if (h && typeof h.call === 'string') {
+      const take = this.calls.get(h.call);
+      this.calls.delete(h.call);
+      if (take) take(link); else link.close();
+      return;
+    }
+    return this.receive(link, h);
+  }
+
+  async receive(link, hello) {
+    const sock = link.sock;
     let t = null, part = null, fh = null;
     try {
-      const code = await handshakeReceiver(link);
+      const code = await handshakeReceiver(link, hello || await readHello(link));
       const o = await link.recvJson(HANDSHAKE_MS);
       const files = o.files;
       if (!Array.isArray(files) || !files.length || files.length > MAX_FILES ||

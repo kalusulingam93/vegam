@@ -27,10 +27,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** Transfer engine with no Android code in it, so it can be tested on a computer. Twin of desktop/engine.js. */
 public final class Engine {
@@ -57,7 +61,8 @@ public final class Engine {
     }
 
     private static final class Peer {
-        String id, name, os, addr;
+        String id, name, os;
+        List<String> addrs;
         int port;
         long seen;
     }
@@ -92,6 +97,9 @@ public final class Engine {
     private ServerSocket server;
     private DatagramSocket udp;
     private int port;
+    /** Connections we asked other devices to open to us, by token. */
+    private final Map<String, CompletableFuture<Link>> calls = new ConcurrentHashMap<>();
+    private final Set<String> answered = ConcurrentHashMap.newKeySet();
     private final ExecutorService pool = Executors.newCachedThreadPool();
 
     public Engine(String id, String name, String osName, Host host) {
@@ -157,9 +165,13 @@ public final class Engine {
         return r;
     }
 
-    private void udpSend(String kind, InetAddress to) {
+    private void udpSend(String kind, InetAddress to) { udpSend(kind, to, null, null); }
+
+    private void udpSend(String kind, InetAddress to, String peerId, String token) {
         try {
-            byte[] b = new JSONObject().put("app", "vegam").put("v", 1).put("kind", kind).put("id", id)
+            JSONArray ips = new JSONArray();
+            for (InterfaceAddress a : interfaces()) if (ips.length() < 8) ips.put(a.getAddress().getHostAddress());
+            byte[] b = new JSONObject().put("ips", ips).put("to", peerId).put("token", token).put("app", "vegam").put("v", 1).put("kind", kind).put("id", id)
                     .put("name", name).put("os", osName).put("port", port).toString().getBytes(StandardCharsets.UTF_8);
             udp.send(new DatagramPacket(b, b.length, to, UDP_PORT));
         } catch (Exception ignored) { }
@@ -167,6 +179,31 @@ public final class Engine {
 
     private void broadcast(String kind) {
         if (udp != null) for (InterfaceAddress a : interfaces()) udpSend(kind, a.getBroadcast());
+    }
+
+    private static boolean near(String ip, List<InterfaceAddress> mine) {
+        if (!ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")) return false;
+        try {
+            int a = java.nio.ByteBuffer.wrap(InetAddress.getByName(ip).getAddress()).getInt();
+            for (InterfaceAddress i : mine) {
+                int bits = i.getNetworkPrefixLength(), mask = bits == 0 ? 0 : -1 << (32 - bits);
+                if ((a & mask) == (java.nio.ByteBuffer.wrap(i.getAddress().getAddress()).getInt() & mask)) return true;
+            }
+        } catch (IOException ignored) { }
+        return false;
+    }
+
+    /** Addresses to try, best first. See the note in engine.js about phones sharing a hotspot. */
+    private static List<String> addresses(String from, JSONArray ips) {
+        List<InterfaceAddress> mine = interfaces();
+        List<String> r = new ArrayList<>();
+        if (near(from, mine)) r.add(from);
+        for (int i = 0; ips != null && i < Math.min(8, ips.length()); i++) {
+            String a = ips.optString(i);
+            if (!r.contains(a) && near(a, mine)) r.add(a);
+        }
+        if (!r.contains(from)) r.add(from);
+        return r;
     }
 
     private void announceLoop() {
@@ -195,17 +232,23 @@ public final class Engine {
                 int pport = m.getInt("port");
                 if (pid.equals(id) || pport < 1 || pport > 65535) continue;
                 String kind = m.optString("kind");
+                List<String> addrs = addresses(p.getAddress().getHostAddress(), m.optJSONArray("ips"));
                 synchronized (this) {
                     if (kind.equals("bye")) {
                         peers.remove(pid);
                     } else if (peers.containsKey(pid) || peers.size() < 200) {
                         Peer q = new Peer();
                         q.id = pid; q.name = cut(m.optString("name", "Device"), 40); q.os = cut(m.optString("os"), 12);
-                        q.addr = p.getAddress().getHostAddress(); q.port = pport; q.seen = System.currentTimeMillis();
+                        q.addrs = addrs; q.port = pport; q.seen = System.currentTimeMillis();
                         peers.put(pid, q);
                     }
                 }
                 if (kind.equals("here")) udpSend("reply", p.getAddress());
+                if (kind.equals("call") && id.equals(m.optString("to")) && !m.optString("token").isEmpty()) {
+                    String token = cut(m.getString("token"), 64);
+                    if (answered.size() > 500) answered.clear();
+                    if (answered.add(token)) pool.execute(() -> callBack(addrs, pport, token));
+                }
                 host.onState();
             } catch (JSONException ignored) {
             } catch (IOException e) {
@@ -221,7 +264,7 @@ public final class Engine {
         try {
             JSONArray ips = new JSONArray(), ps = new JSONArray(), ts = new JSONArray();
             for (InterfaceAddress a : interfaces()) ips.put(a.getAddress().getHostAddress());
-            for (Peer p : peers.values()) ps.put(new JSONObject().put("id", p.id).put("name", p.name).put("os", p.os).put("addr", p.addr));
+            for (Peer p : peers.values()) ps.put(new JSONObject().put("id", p.id).put("name", p.name).put("os", p.os).put("addr", p.addrs.get(0)));
             for (Transfer t : transfers) {
                 ts.put(new JSONObject().put("id", t.id).put("dir", t.dir).put("peer", t.peer).put("status", t.status)
                         .put("code", t.code).put("bytes", t.bytes).put("total", t.total).put("files", t.files)
@@ -309,14 +352,65 @@ public final class Engine {
     public void sendToPeer(String peerId, List<? extends Source> files) {
         Peer p;
         synchronized (this) { p = peers.get(peerId); }
-        if (p != null) pool.execute(() -> sendTo(p.addr, p.port, p.name, files));
+        if (p != null) pool.execute(() -> sendTo(p.addrs, p.port, p.name, files, p.id));
     }
 
     public void sendToAddress(String addr, List<? extends Source> files) {
-        pool.execute(() -> sendTo(addr, TCP_PORT, addr, files));
+        pool.execute(() -> sendTo(Collections.singletonList(addr), TCP_PORT, addr, files, null));
     }
 
-    void sendTo(String addr, int toPort, String peerName, List<? extends Source> files) {
+    private static Link dial(String addr, int toPort, int ms) throws Exception {
+        Socket s = new Socket();
+        s.setSendBufferSize(2 * Link.CHUNK);
+        try {
+            s.connect(new InetSocketAddress(addr, toPort), ms);
+            return new Link(s);
+        } catch (IOException e) {
+            s.close();
+            throw e;
+        }
+    }
+
+    /** The other device could not connect to us, so we connect to it and it sends over that. */
+    private void callBack(List<String> addrs, int toPort, String token) {
+        for (String a : addrs) {
+            Link l;
+            try { l = dial(a, toPort, 3000); } catch (Exception e) { continue; }
+            try {
+                l.writeJsonRaw(new JSONObject().put("app", "vegam").put("v", 1).put("call", token));
+            } catch (Exception e) { l.close(); return; }
+            receive(l, null);
+            return;
+        }
+    }
+
+    private Link connectTo(List<String> addrs, int toPort, String peerId, Transfer t) throws Exception {
+        List<String> tried = new ArrayList<>();
+        for (String a : addrs) {
+            try {
+                return dial(a, toPort, 4000);
+            } catch (Exception e) {
+                tried.add((e instanceof SocketTimeoutException ? "timeout " : e.getClass().getSimpleName() + " ") + a + ":" + toPort);
+            }
+            if (t.finished()) throw new IOException("Cancelled");
+        }
+        if (peerId != null && udp != null) {
+            String token = java.util.UUID.randomUUID().toString();
+            CompletableFuture<Link> f = new CompletableFuture<>();
+            calls.put(token, f);
+            try {
+                for (int i = 0; i < 10 && !t.finished(); i++) {
+                    for (String a : addrs) udpSend("call", InetAddress.getByName(a), peerId, token);
+                    try { return f.get(800, TimeUnit.MILLISECONDS); } catch (TimeoutException ignored) { }
+                }
+            } finally {
+                calls.remove(token);
+            }
+        }
+        throw new IOException("Could not connect. Check that Vegam is open on the other device, both are on the same Wi-Fi, and no VPN is on. (" + String.join(", ", tried) + ")");
+    }
+
+    void sendTo(List<String> addrs, int toPort, String peerName, List<? extends Source> files, String peerId) {
         Transfer t = newTransfer("send", peerName, null);
         Link link = null;
         try {
@@ -328,14 +422,7 @@ public final class Engine {
             }
             synchronized (this) { t.files = files.size(); t.total = total; }
             host.onState();
-            Socket s = new Socket();
-            s.setSendBufferSize(2 * Link.CHUNK);
-            try {
-                s.connect(new InetSocketAddress(addr, toPort), 8000);
-            } catch (IOException e) {
-                throw new IOException("Could not connect. Check that both devices are on the same Wi-Fi and the firewall allows Vegam.");
-            }
-            link = new Link(s);
+            link = connectTo(addrs, toPort, peerId, t);
             t.link = link;
             if (t.finished()) return;
             String code = link.handshakeSender();
@@ -385,7 +472,7 @@ public final class Engine {
         while (running) {
             try {
                 Socket s = server.accept();
-                pool.execute(() -> receive(s));
+                pool.execute(() -> incoming(s));
             } catch (IOException e) {
                 if (!running) return;
                 try { Thread.sleep(300); } catch (InterruptedException x) { return; }
@@ -393,14 +480,27 @@ public final class Engine {
         }
     }
 
-    private void receive(Socket s) {
+    private void incoming(Socket s) {
+        Link l = null;
+        try {
+            l = new Link(s);
+            JSONObject h = l.readJsonRaw();
+            String token = h.optString("call");
+            if (token.isEmpty()) { receive(l, h); return; }
+            CompletableFuture<Link> f = calls.remove(token);
+            if (f == null || !f.complete(l)) l.close();
+        } catch (Exception e) {
+            if (l != null) l.close();
+            else try { s.close(); } catch (IOException ignored) { }
+        }
+    }
+
+    private void receive(Link link, JSONObject hello) {
         Transfer t = null;
         Sink sink = null;
-        Link link = null;
         Offer mine = null;
         try {
-            link = new Link(s);
-            String code = link.handshakeReceiver();
+            String code = link.handshakeReceiver(hello != null ? hello : link.readJsonRaw());
             JSONObject o = link.recvJson(Link.HANDSHAKE_MS);
             JSONArray files = o.getJSONArray("files");
             int n = files.length();
@@ -469,8 +569,7 @@ public final class Engine {
                 try { sink.out().close(); } catch (IOException ignored) { }
                 sink.abort();
             }
-            if (link != null) link.close();
-            else try { s.close(); } catch (IOException ignored) { }
+            link.close();
             host.onState();
         }
     }

@@ -170,9 +170,9 @@ final class Link {
         return new JSONObject().put("pub", b64(pub)).put("nonce", b64(nonce));
     }
 
-    private void writeJsonRaw(JSONObject o) throws IOException { writeRaw(o.toString().getBytes(StandardCharsets.UTF_8)); }
+    void writeJsonRaw(JSONObject o) throws IOException { writeRaw(o.toString().getBytes(StandardCharsets.UTF_8)); }
 
-    private JSONObject readJsonRaw() throws Exception {
+    JSONObject readJsonRaw() throws Exception {
         return new JSONObject(new String(readRaw(HANDSHAKE_MS, 4096), StandardCharsets.UTF_8));
     }
 
@@ -198,8 +198,7 @@ final class Link {
         return derive(true, shared(k, rp), commit, rp, rn, pub, nonce);
     }
 
-    String handshakeReceiver() throws Exception {
-        JSONObject h = readJsonRaw();
+    String handshakeReceiver(JSONObject h) throws Exception {
         if (!"vegam".equals(h.optString("app")) || h.optInt("v") != 1) throw new IOException("The other device has a different app version");
         byte[] commit = field(h, "commit", 32);
         KeyPair k = newKey();

@@ -7,6 +7,7 @@ const hash = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).diges
 (async () => {
   const D = new Engine({ id: 'd', name: 'PC', os: 'windows', saveDir: path.join(tmp, 'd') }); await D.start();
   const j = spawn('java', ['-Dfile.encoding=UTF-8', '-cp', process.argv[2], 'app.vegam.core.Peer', path.join(tmp, 'j')], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, LC_ALL: 'C.UTF-8', JAVA_TOOL_OPTIONS: '' } });
+  global.child = j;
   let J = {}, buf = ''; j.stdout.setEncoding('utf8'); j.stdout.on('data', (d) => { buf += d; const l = buf.split('\n'); buf = l.pop(); for (const x of l) if (x[0] === '{') J = JSON.parse(x); });
   const cmd = (...c) => j.stdin.write(c.join('\t') + '\n');
   await until(() => D.peers.has('j') && J.peers && J.peers.some((p) => p.id === 'd')); console.log('ok discovery both ways');
@@ -26,5 +27,16 @@ const hash = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).diges
   cmd('send', 'd', big); await until(() => D.offer); cmd('cancel'); await until(() => !D.offer); console.log('ok cancel while waiting both ways');
   p = D.sendToPeer('j', files); await until(() => J.offer); cmd('yes'); await until(() => J.transfers[0].dir === 'receive' && J.transfers[0].status === 'active'); cmd('cancel'); assert.equal((await p).status, 'failed'); await sleep(300);
   assert(!fs.readdirSync(path.join(tmp, 'j')).some((f) => f.endsWith('.part'))); console.log('ok cancel mid-way');
+  // One-way block: direct connections fail, so each side must ask the other to connect instead.
+  const pj = D.peers.get('j').port, real = D.dial.bind(D); D.dial = (a, port, ms, t) => (port === pj ? Promise.resolve({ code: 'EHOSTUNREACH' }) : real(a, port, ms, t));
+  p = D.sendToPeer('j', files); await until(() => J.offer); const c3 = J.offer.code; cmd('yes'); t = await p; assert.equal(t.status, 'done', t.error); assert.equal(t.code, c3); D.dial = real; console.log('ok desktop -> android when desktop cannot connect out');
+ 
+  const dead = require('net').createServer((s) => {}); await new Promise((r) => dead.listen(0, r)); const deadPort = dead.address().port; await new Promise((r) => dead.close(r));
+  // On one machine only the newest listener gets direct UDP messages, hence a second desktop engine here.
+  const E = new Engine({ id: 'e', name: 'PC2', os: 'windows', saveDir: path.join(tmp, 'e') }); await E.start(); E.port = deadPort; E.tick();
+  await until(() => J.peers.some((x) => x.id === 'e')); await sleep(3000);
+  cmd('send', 'e', big); await until(() => E.offer, 20000); E.answer(E.offer.view.id, true); await until(() => J.transfers[0].peer === 'PC2' && J.transfers[0].status === 'done', 20000);
+  assert.equal(hash(path.join(E.saveDir, 'video.mp4')), hash(big)); await E.stop(); console.log('ok android -> desktop when android cannot connect out');
+  D.dial = async () => ({ code: 'EHOSTUNREACH' }); D.udpSend = () => {}; t = await D.sendToPeer('j', files); assert.equal(t.status, 'failed'); console.log('ok clear error:', t.error); delete D.udpSend; D.dial = real;
   cmd('quit'); await until(() => !D.peers.has('j')); console.log('ok bye'); await D.stop(); fs.rmSync(tmp, { recursive: true }); console.log('ALL OK'); process.exit(0);
-})().catch((e) => { console.error(e); process.exit(1); });
+})().catch((e) => { console.error(e); if (global.child) global.child.kill('SIGKILL'); process.exit(1); });
