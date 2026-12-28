@@ -210,6 +210,7 @@ class Engine extends EventEmitter {
   constructor({ id, name, os: osName, saveDir, stateFile, pairsFile }) {
     super();
     Object.assign(this, { id, name, osName, saveDir, stateFile, pairsFile });
+    this.askWhenShort = process.platform === 'darwin';
     this.pairs = {}; // trusted devices: id -> { key, name, os }
     this.open = 0; // connections that have not finished the opening steps
     this.sessions = []; // recent incoming transfers, so a cut one can continue without asking again
@@ -609,7 +610,7 @@ class Engine extends EventEmitter {
         const free = await this.freeSpace().catch(() => Infinity) - coming;
         const short = total - have > free - SPARE;
         // A Mac frees more space by itself when needed, so there the person decides.
-        if (short && process.platform !== 'darwin') {
+        if (short && !this.askWhenShort) {
           await refuse('space', trusted ? { need: total - have, free: Math.max(0, free - SPARE) } : {});
           const f = this.newTransfer('receive', peer, null);
           Object.assign(f, { total, files: count });
