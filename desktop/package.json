@@ -1,0 +1,47 @@
+{
+  "name": "vegam",
+  "productName": "Vegam",
+  "version": "1.0.0",
+  "description": "Fast file sharing over local Wi-Fi",
+  "author": "Vegam",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "ui": "node -e \"require('fs').cpSync('../ui','ui',{recursive:true})\"",
+    "start": "npm run ui && electron .",
+    "win": "npm run ui && electron-builder --win nsis --x64 --publish never",
+    "mac": "npm run ui && electron-builder --mac dmg --arm64 --x64 --publish never"
+  },
+  "build": {
+    "appId": "app.vegam",
+    "files": [
+      "main.js",
+      "preload.js",
+      "engine.js",
+      "ui/**/*"
+    ],
+    "win": {
+      "artifactName": "Vegam-Windows-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "differentialPackage": false
+    },
+    "mac": {
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "category": "public.app-category.utilities",
+      "artifactName": "Vegam-Mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "Vegam finds your other devices on this Wi-Fi and sends files to them."
+      }
+    },
+    "publish": null
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  }
+}

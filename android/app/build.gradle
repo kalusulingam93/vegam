@@ -1,0 +1,23 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "app.vegam"
+    compileSdk 34
+    defaultConfig {
+        applicationId "app.vegam"
+        minSdk 29
+        targetSdk 34
+        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
+        versionName "1.0.0"
+    }
+    buildTypes {
+        // Signed with a throwaway test key: fine for sharing the APK directly, not for the Play Store.
+        release { signingConfig signingConfigs.debug }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    sourceSets { main { assets.srcDirs = ["../../ui"] } }
+    lint { checkReleaseBuilds false }
+}

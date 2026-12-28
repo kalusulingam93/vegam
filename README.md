@@ -1,0 +1,46 @@
+# Vegam
+
+Android, Mac, Windows naduvula local Wi-Fi illa hotspot-la fast-a file anuppura app. Internet thevai illa.
+
+## 1. Download
+
+Repository page-la right side **Releases**-la pudhu APK, Mac files irukkum. Code maarumbodhu ellaam GitHub thaanaave Android, Mac app-a build pannum.
+
+Windows installer venum-na: **Actions > Build Vegam > Run workflow**.
+
+## 2. Install
+
+| Device | File | Warning vandha |
+|---|---|---|
+| Android 10+ | `Vegam-Android.apk` | Browser-ku "Install unknown apps" allow pannunga |
+| Windows 10/11 | `Vegam-Windows-Setup.exe` | "More info" > "Run anyway" |
+| Mac M1 illa pudhusu | `Vegam-Mac-arm64.dmg` | App-a Applications-ku drag panni open pannunga. Block aana System Settings > Privacy & Security > **Open Anyway** |
+| Pazhaya Intel Mac | `Vegam-Mac-x64.dmg` | Mela maadhiri |
+
+Neenga build panna file-ku mattum indha warning-a thaandunga.
+
+**Mukkiyam:**
+- **Windows firewall** kekkumbodhu **Private, Public rendaiyum** allow pannunga. Illana Windows-ku file vara mudiyaadhu.
+- **Mac** "find devices on your local network" kekkumbodhu **Allow** kudunga.
+- **Android**-la pudhu version install panna munnaadi pazhaya Vegam-a uninstall pannunga. Vaangina files Download-laye irukkum.
+
+## 3. Use
+
+1. Rendu device-layum Vegam open pannunga. Ore Wi-Fi-la irukkanum. Wi-Fi illana oru phone-la hotspot on panni, matha device-a adhula connect pannunga.
+2. File choose pannunga, device peru mela tap pannunga.
+3. Rendu screen-layum **ore 6-digit code** irukkaa paathu **Accept** pannunga.
+4. Files **Downloads > Vegam** folder-la irukkum.
+
+**Device theriyalana:** VPN off pannunga. Office, college, hotel Wi-Fi-la device-to-device block irukkalaam; hotspot use pannunga. Illana matha device-la theriyura address-a **Add by address**-la type pannunga.
+
+**Speed-ku:** 5 GHz Wi-Fi illa 5 GHz hotspot use pannunga.
+
+## 4. Version 1-la illaadhadhu
+
+- Naduvula connection pona, file-a marupadiyum modhal-la irundhu anuppanum.
+- Android-la irundhu full folder anuppa mudiyaadhu; files anuppalaam. Folder vaanga mudiyum.
+- iPhone, iPad.
+
+## Developers
+
+`desktop/engine.js` and `android/.../core/` implement the same protocol: UDP 47800 discovery, TCP 47801 transfer, P-256 ECDH with a commit-then-reveal 6-digit code, AES-256-GCM frames. It uses standard primitives but has not had an independent security review.

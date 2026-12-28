@@ -1,0 +1,75 @@
+name: Build Vegam
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build APK
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME_21_X64}"
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          curl -fsSL --retry 3 -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          cd android
+          /tmp/gradle-8.9/bin/gradle --no-daemon --console=plain :app:assembleRelease
+          mkdir -p ../out
+          cp app/build/outputs/apk/release/app-release.apk ../out/Vegam-Android.apk
+      - uses: actions/upload-artifact@v6
+        with: { name: android, path: out/*.apk, if-no-files-found: error }
+
+  windows:
+    # Only when started by hand from the Actions tab, to save build minutes.
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Self-test (information only)
+        continue-on-error: true
+        timeout-minutes: 3
+        run: node tests/desktop.test.js
+      - name: Build installer
+        working-directory: desktop
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run win
+      - uses: actions/upload-artifact@v6
+        with: { name: windows, path: desktop/dist/*.exe, if-no-files-found: error }
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Self-test (information only)
+        continue-on-error: true
+        timeout-minutes: 3
+        run: node tests/desktop.test.js
+      - name: Build disk images
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run mac
+          codesign --verify --deep dist/mac-arm64/Vegam.app
+      - uses: actions/upload-artifact@v6
+        with: { name: mac, path: desktop/dist/*.dmg, if-no-files-found: error }
+
+  release:
+    needs: [android, windows, mac]
+    # Publish whatever was built, even if one system failed.
+    if: ${{ !cancelled() && (needs.android.result == 'success' || needs.windows.result == 'success' || needs.mac.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with: { path: files, merge-multiple: true }
+      - name: Publish downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "build-${{ github.run_number }}" files/* --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Vegam ${{ github.run_number }}" --notes "Android - .apk, Windows - .exe, Mac (M1 or newer) - arm64.dmg, older Intel Mac - x64.dmg"

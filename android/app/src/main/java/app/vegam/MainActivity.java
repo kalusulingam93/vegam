@@ -1,0 +1,223 @@
+package app.vegam;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
+import android.content.res.AssetFileDescriptor;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.OpenableColumns;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.FileNotFoundException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+import app.vegam.core.Engine;
+
+public class MainActivity extends Activity {
+    static volatile boolean visible;
+    private static final int PICK = 1;
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private WebView web;
+    private boolean ready, queued;
+    private List<Picked> picked = new ArrayList<>();
+    private String notice = "";
+
+    private final class Picked implements Engine.Source {
+        Uri uri;
+        String name;
+        long size = -1;
+
+        @Override public String name() { return name; }
+        @Override public long size() { return size; }
+        @Override public InputStream open() throws Exception {
+            InputStream in = getApplicationContext().getContentResolver().openInputStream(uri);
+            if (in == null) throw new FileNotFoundException();
+            return in;
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        web = new WebView(this);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setAllowContentAccess(false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
+        });
+        web.addJavascriptInterface(new Bridge(), "vegamNative");
+        setContentView(web);
+        web.loadUrl("file:///android_asset/index.html");
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
+        if (b == null) shared(getIntent());
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        visible = true;
+        ShareService.listener = () -> ui.post(this::push);
+        startForegroundService(new Intent(this, ShareService.class));
+        push();
+    }
+
+    @Override protected void onStop() {
+        visible = false;
+        ShareService.listener = null;
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        web.destroy();
+        super.onDestroy();
+    }
+
+    // Leaving with Back keeps the screen alive, because Android ties access to the chosen files to it.
+    @Override public void onBackPressed() { moveTaskToBack(true); }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        shared(i);
+    }
+
+    /** Files sent here with the Share button of another app. */
+    @SuppressWarnings("deprecation")
+    private void shared(Intent i) {
+        List<Uri> uris = new ArrayList<>();
+        if (Intent.ACTION_SEND.equals(i.getAction())) {
+            Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (u != null) uris.add(u);
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())) {
+            List<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (l != null) uris.addAll(l);
+        } else return;
+        choose(uris);
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent d) {
+        if (req != PICK || res != RESULT_OK || d == null) return;
+        List<Uri> uris = new ArrayList<>();
+        ClipData c = d.getClipData();
+        if (c != null) for (int i = 0; i < c.getItemCount(); i++) uris.add(c.getItemAt(i).getUri());
+        else if (d.getData() != null) uris.add(d.getData());
+        choose(uris);
+    }
+
+    private void choose(List<Uri> uris) {
+        new Thread(() -> {
+            List<Picked> l = new ArrayList<>();
+            int skipped = 0;
+            for (Uri u : uris) {
+                Picked p = read(u);
+                if (p == null) skipped++; else l.add(p);
+            }
+            int s = skipped;
+            ui.post(() -> {
+                if (!l.isEmpty()) picked = l;
+                notice = s == 0 && !uris.isEmpty() ? "" : "Some items could not be read. If they are in cloud storage, download them first.";
+                push();
+            });
+        }, "vegam-files").start();
+    }
+
+    private Picked read(Uri u) {
+        // Another app must not be able to make Vegam send its own private files.
+        if (!"content".equals(u.getScheme()) || getPackageName().equals(u.getAuthority())) return null;
+        Picked p = new Picked();
+        p.uri = u;
+        try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                p.name = c.getString(0);
+                if (!c.isNull(1)) p.size = c.getLong(1);
+            }
+        } catch (RuntimeException ignored) { }
+        try (AssetFileDescriptor f = getContentResolver().openAssetFileDescriptor(u, "r")) {
+            if (f == null) return null;
+            if (f.getLength() >= 0) p.size = f.getLength();
+        } catch (Exception e) {
+            return null;
+        }
+        if (p.name == null) p.name = u.getLastPathSegment() == null ? "file" : u.getLastPathSegment();
+        return p.size < 0 ? null : p;
+    }
+
+    private void push() {
+        if (!ready || queued) return;
+        queued = true;
+        ui.postDelayed(() -> {
+            queued = false;
+            web.evaluateJavascript("onVegamState(" + state() + ")", null);
+        }, 60);
+    }
+
+    private String state() {
+        try {
+            Engine e = ShareService.engine;
+            JSONObject s = e != null ? e.state() : new JSONObject()
+                    .put("self", new JSONObject().put("name", ShareService.deviceName(this)).put("os", "android").put("ips", new JSONArray()))
+                    .put("peers", new JSONArray()).put("transfers", new JSONArray()).put("offer", JSONObject.NULL)
+                    .put("notice", "Vegam is turned off. Close it and open it again to turn it on.");
+            long total = 0;
+            for (Picked p : picked) total += p.size;
+            String name = picked.isEmpty() ? "" : picked.get(0).name + (picked.size() > 1 ? " and " + (picked.size() - 1) + " more" : "");
+            if (!notice.isEmpty()) s.put("notice", notice);
+            s.put("picked", new JSONObject().put("count", picked.size()).put("size", total).put("name", name));
+            // These two are valid in JSON but end a line in older JavaScript.
+            return s.toString().replace("\u2028", " ").replace("\u2029", " ");
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private final class Bridge {
+        @JavascriptInterface public void call(String cmd, String arg) { ui.post(() -> run(cmd, arg)); }
+    }
+
+    private void run(String cmd, String arg) {
+        if (cmd.equals("ready")) { ready = true; push(); return; }
+        if (cmd.equals("pick")) {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            try { startActivityForResult(i, PICK); } catch (ActivityNotFoundException e) { notice = "This phone has no file picker."; push(); }
+            return;
+        }
+        if (cmd.equals("clearPicked")) { picked = new ArrayList<>(); notice = ""; push(); return; }
+        if (cmd.equals("open")) {
+            try { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); }
+            catch (ActivityNotFoundException e) { notice = "Open the Files app and look in Download, then Vegam."; push(); }
+            return;
+        }
+        Engine e = ShareService.engine;
+        if (e == null) return;
+        switch (cmd) {
+            case "send": if (!picked.isEmpty()) e.sendToPeer(arg, picked); break;
+            case "sendAddr": if (!picked.isEmpty()) e.sendToAddress(arg, picked); break;
+            case "accept": e.answer(arg, true); break;
+            case "decline": e.answer(arg, false); break;
+            case "cancel": e.cancel(arg); break;
+            case "clearFinished": e.clearFinished(); break;
+            case "rename":
+                String n = arg.length() > 40 ? arg.substring(0, 40) : arg;
+                ShareService.prefs(this).edit().putString("name", n).apply();
+                e.setName(n);
+                break;
+            default:
+        }
+    }
+}
