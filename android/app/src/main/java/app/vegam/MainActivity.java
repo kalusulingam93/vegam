@@ -21,6 +21,7 @@ import android.provider.Settings;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
@@ -37,6 +38,7 @@ import app.vegam.core.Engine;
 
 public class MainActivity extends Activity {
     static volatile boolean visible;
+    private static final String HOME = "https://appassets.androidplatform.net/";
     private static final int PICK = 1, PICK_DIR = 3, SCAN = 4, WIFI = 5, ASK = 6, MAX_FILES = 20000;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -82,10 +84,22 @@ public class MainActivity extends Activity {
         web.setBackgroundColor(getColor(R.color.page));
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
+            // Serves the app's own files under one made-up address. Fonts do not load from plain file addresses.
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                String path = r.getUrl().toString();
+                try {
+                    if (!path.startsWith(HOME)) throw new java.io.IOException();
+                    path = path.substring(HOME.length());
+                    String type = path.endsWith(".html") ? "text/html" : path.endsWith(".js") ? "text/javascript" : path.endsWith(".png") ? "image/png" : "font/woff2";
+                    return new WebResourceResponse(type, type.startsWith("text") ? "utf-8" : null, getAssets().open(path));
+                } catch (java.io.IOException e) {
+                    return new WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
+                }
+            }
         });
         web.addJavascriptInterface(new Bridge(), "vegamNative");
         setContentView(web);
-        web.loadUrl("file:///android_asset/index.html");
+        web.loadUrl(HOME + "index.html");
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
         if (b == null) shared(getIntent());
     }

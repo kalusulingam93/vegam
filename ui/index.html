@@ -30,9 +30,9 @@ h2{font-size:20px;line-height:1.2}
 
 header{display:flex;align-items:center;gap:12px;padding:12px 14px 0 20px}
 header img{flex:none;width:42px;height:42px}
-h1{font-size:23px;line-height:1.05}
+h1{flex:none;font-size:23px;line-height:1.05;white-space:nowrap}
 h1 small{display:block;margin-top:2px;font-size:14px;font-weight:400;font-stretch:100%;letter-spacing:0;color:var(--dim)}
-#me{margin-left:auto;min-height:44px;color:var(--dim)}
+#me{flex:0 1 auto;margin-left:auto;min-height:44px;color:var(--dim)}
 .round{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%}
 .round svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 
@@ -256,6 +256,8 @@ body:not(.p-start) #start,body:not(.p-connect) #connect,body:not(.p-linked) #lin
 
 <script src="qr.js"></script>
 <script>
+// Phones that never updated their web view lack this one.
+if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = SVGElement.prototype.replaceChildren = function (...n) { while (this.firstChild) this.removeChild(this.firstChild); this.append(...n); };
 const $ = (id) => document.getElementById(id);
 const call = (cmd, arg = '') => window.vegamNative.call(cmd, String(arg));
 const OS = { android: 'Android', mac: 'Mac', windows: 'Windows', linux: 'Linux' };

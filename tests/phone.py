@@ -10,7 +10,7 @@ def find(text, wait=25):
     end = time.time() + wait
     while time.time() < end:
         for n in re.findall(r'<node [^>]*>', screen()):
-            if re.search(r'(?:text|content-desc)="' + text + '"', n):
+            if re.search(r'(?:text|content-desc)="(?:' + text + ')"', n):
                 x, y, z, w = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n).groups())
                 if z > x and w > y: return (x + z) // 2, (y + w) // 2
         time.sleep(1)
@@ -32,6 +32,6 @@ s = screen(); print([t for t in re.findall(r'text="([^"]+)"', s)][:40])
 print(sh('dumpsys wifip2p | grep -iE "networkName|passphrase|frequency|isGroupOwner|mGroup" | head -12'))
 for t in ('Turn off hotspot', 'Back'): tap(t, 4)
 tap('Send'); shot('4-send'); tap('Scan to connect'); time.sleep(4); shot('5-scan'); alive('scan')
-tap('(?i)back', 8); tap('Type the code instead', 8); shot('6-code'); alive('code')
+tap('[Bb]ack|BACK', 8); tap('Type the code instead', 8); shot('6-code'); alive('code')
 sh('input text K4TM7Q2P'); tap('Connect', 6); time.sleep(12); shot('7-joining'); alive('join')
 print('PHONE OK')
