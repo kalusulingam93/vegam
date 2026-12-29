@@ -91,7 +91,7 @@ public class MainActivity extends Activity {
                     if (!path.startsWith(HOME)) throw new java.io.IOException();
                     path = path.substring(HOME.length());
                     String type = path.endsWith(".html") ? "text/html" : path.endsWith(".js") ? "text/javascript" : path.endsWith(".png") ? "image/png" : "font/woff2";
-                    return new WebResourceResponse(type, type.startsWith("text") ? "utf-8" : null, getAssets().open(path));
+                    return new WebResourceResponse(type, type.startsWith("text") ? "utf-8" : null, 200, "OK", java.util.Collections.singletonMap("Access-Control-Allow-Origin", "*"), getAssets().open(path));
                 } catch (java.io.IOException e) {
                     return new WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
                 }

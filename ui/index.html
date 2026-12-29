@@ -576,6 +576,7 @@ for (const n of ['dragenter', 'dragover']) addEventListener(n, (e) => { e.preven
 for (const n of ['dragleave', 'drop']) addEventListener(n, (e) => { e.preventDefault(); if (n === 'drop' || !e.relatedTarget) drag(false); });
 // The desktop app delivers state as a message from its own preload script.
 addEventListener('message', (e) => { if (e.source === window && e.data && e.data.vegamState) window.onVegamState(e.data.vegamState); });
+if (window.FontFaceSet && document.fonts) document.fonts.load('600 20px Saira', 'Vegam').then((f) => { if (!f.length) console.warn('Vegam: font missing'); }, (e) => console.warn('Vegam: font ' + e));
 scale(60); dial(0, 0, '');
 if (window.vegamNative) call('ready');
 </script>

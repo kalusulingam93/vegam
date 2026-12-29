@@ -3,6 +3,8 @@ on:
   push:
     branches: [main, master]
   workflow_dispatch:
+    inputs:
+      phone_only: { type: boolean, default: false, description: Only build and test the Android app }
 
 permissions:
   contents: write
@@ -65,7 +67,7 @@ jobs:
 
   windows:
     # Only when started by hand from the Actions tab, to save build minutes.
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.phone_only }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -103,6 +105,7 @@ jobs:
         with: { name: windows, path: desktop/dist/*.exe, if-no-files-found: error }
 
   mac:
+    if: ${{ !inputs.phone_only }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5

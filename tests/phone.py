@@ -24,6 +24,7 @@ def alive(step):
     if not pid or 'app.vegam' in crash: print(crash[-4000:]); shot('crash'); sys.exit('CRASHED at ' + step)
 print(subprocess.run(['adb', 'install', '-r', '-g', apk], capture_output=True, text=True).stdout)
 sh('logcat -c'); sh('am start -W -n app.vegam/.MainActivity'); time.sleep(6)
+print(sh('logcat -d | grep -iE "chromium|console|cr_|font|vegam" | tail -40'))
 alive('open'); assert find('Receive.*'), 'no start page'; shot('1-start')
 tap('Receive.*'); shot('2-receive'); alive('receive')
 tap('Turn on hotspot'); time.sleep(20); shot('3-hotspot'); alive('hotspot')
