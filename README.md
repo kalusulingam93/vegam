@@ -9,7 +9,7 @@ Android, Mac, Windows naduvula local Wi-Fi illa hotspot-la fast-a file anuppura 
 | Device | Enga |
 |---|---|
 | Android | [`app/Vegam-Android.apk`](app/Vegam-Android.apk) (permanent key-la sign pannadhu) |
-| Windows, Mac | [Releases > build-18](../../releases/tag/build-18) |
+| Windows, Mac | [Releases > build-19](../../releases/tag/build-19) |
 
 Release-la irukkura `Vegam-Android-testkey.apk`-a install pannaadheenga. Code maarumbodhu ellaam GitHub thaanaave Android, Mac app-a build pannum.
 
