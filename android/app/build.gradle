@@ -8,7 +8,7 @@ android {
         minSdk 29
         targetSdk 34
         versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
-        versionName "1.3.0"
+        versionName "1.4.0"
     }
     // The permanent key comes from outside the repository. Without it the build uses a throwaway test key.
     def keyFile = System.getenv("VEGAM_KEYSTORE")
@@ -25,3 +25,6 @@ android {
     sourceSets { main { assets.srcDirs = ["../../ui"] } }
     lint { checkReleaseBuilds false }
 }
+
+// Reads the QR code (Apache License 2.0).
+dependencies { implementation "com.google.zxing:core:3.5.3" }

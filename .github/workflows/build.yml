@@ -33,6 +33,36 @@ jobs:
       - uses: actions/upload-artifact@v6
         with: { name: android, path: out/*.apk, if-no-files-found: error }
 
+  phone:
+    # Opens the finished app on a virtual phone and walks through the first pages. By hand only.
+    needs: android
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix: { api: [30, 34] }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with: { name: android, path: apk }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 14
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_4
+          disable-animations: true
+          script: python3 tests/phone.py apk/*.apk shot/phone-${{ matrix.api }}
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: "phone-${{ matrix.api }}", path: shot/*.png, if-no-files-found: ignore }
+
   windows:
     # Only when started by hand from the Actions tab, to save build minutes.
     if: ${{ github.event_name == 'workflow_dispatch' }}
@@ -42,7 +72,7 @@ jobs:
       - name: Self-test (information only)
         continue-on-error: true
         timeout-minutes: 3
-        run: node tests/zip.test.js && node tests/desktop.test.js
+        run: node tests/zip.test.js && node tests/wifi.test.js && node tests/desktop.test.js
       - name: Build installer
         working-directory: desktop
         run: |
@@ -79,7 +109,7 @@ jobs:
       - name: Self-test (information only)
         continue-on-error: true
         timeout-minutes: 3
-        run: node tests/zip.test.js && node tests/desktop.test.js
+        run: node tests/zip.test.js && node tests/wifi.test.js && node tests/desktop.test.js
       - name: Build disk images
         working-directory: desktop
         run: |
@@ -90,7 +120,7 @@ jobs:
         with: { name: mac, path: desktop/dist/*.dmg, if-no-files-found: error }
 
   release:
-    needs: [android, windows, mac]
+    needs: [android, phone, windows, mac]
     # Publish whatever was built, even if one system failed.
     if: ${{ !cancelled() && (needs.android.result == 'success' || needs.windows.result == 'success' || needs.mac.result == 'success') }}
     runs-on: ubuntu-latest

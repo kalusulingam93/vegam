@@ -152,7 +152,7 @@ public final class Engine {
     private String notice = "";
     private volatile boolean running;
     private ServerSocket server;
-    private DatagramSocket udp;
+    private volatile DatagramSocket udp;
     private int port;
     /** Connections we asked other devices to open to us, by token. */
     private final Map<String, CompletableFuture<Link>> calls = new ConcurrentHashMap<>();
@@ -180,17 +180,42 @@ public final class Engine {
         port = server.getLocalPort();
         pool.execute(this::acceptLoop);
         try {
-            udp = new DatagramSocket(null);
-            udp.setReuseAddress(true);
-            udp.setBroadcast(true);
-            udp.bind(new InetSocketAddress(UDP_PORT));
-            pool.execute(this::listenLoop);
+            openUdp();
             pool.execute(this::announceLoop);
         } catch (SocketException e) {
             notice = "Automatic search is blocked on this phone. Use “Add by address”.";
         }
         host.onState();
     }
+
+    private void openUdp() throws SocketException {
+        DatagramSocket s = new DatagramSocket(null);
+        s.setReuseAddress(true);
+        s.setBroadcast(true);
+        s.bind(new InetSocketAddress(UDP_PORT));
+        udp = s;
+        pool.execute(() -> listenLoop(s));
+    }
+
+    /** The phone moved to another network: forget who was there and search again on the new one. */
+    public void moved() {
+        if (!running) return;
+        try {
+            pool.execute(() -> {
+                synchronized (this) {
+                    if (!running) return;
+                    peers.clear();
+                    DatagramSocket old = udp;
+                    if (old != null) old.close();
+                    try { openUdp(); } catch (SocketException ignored) { }
+                }
+                broadcast("here");
+                host.onState();
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+    }
+
+    public synchronized boolean alone() { return peers.isEmpty(); }
 
     public void stop() {
         if (!running) return;
@@ -308,6 +333,30 @@ public final class Engine {
         host.onState();
     }
 
+    /** One field of a Wi-Fi QR code such as WIFI:T:WPA;S:name;P:password;; or null. */
+    public static String wifiField(String code, char field) {
+        if (code == null || !code.startsWith("WIFI:")) return null;
+        StringBuilder b = new StringBuilder();
+        boolean start = true, mine = false;
+        for (int i = 5; i < code.length(); i++) {
+            char ch = code.charAt(i);
+            if (start) {
+                if (ch == ';') return null;
+                mine = ch == field && i + 1 < code.length() && code.charAt(i + 1) == ':';
+                int colon = code.indexOf(':', i);
+                if (colon < 0) return null;
+                i = colon; start = false;
+            } else if (ch == ';') {
+                if (mine) return b.toString();
+                start = true;
+            } else {
+                if (ch == '\\' && i + 1 < code.length()) ch = code.charAt(++i);
+                if (mine) b.append(ch);
+            }
+        }
+        return null;
+    }
+
     // ---- discovery ----
 
     private static List<InterfaceAddress> interfaces() {
@@ -392,7 +441,7 @@ public final class Engine {
         }
     }
 
-    private void listenLoop() {
+    private void listenLoop(DatagramSocket udp) {
         byte[] buf = new byte[2048];
         while (running) {
             try {
@@ -424,7 +473,7 @@ public final class Engine {
                 host.onState();
             } catch (JSONException ignored) {
             } catch (IOException e) {
-                if (!running) return;
+                if (!running || udp.isClosed()) return;
                 try { Thread.sleep(500); } catch (InterruptedException x) { return; }
             }
         }

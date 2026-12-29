@@ -1,10 +1,11 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, Notification, powerSaveBlocker, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification, powerSaveBlocker, Menu, session } = require('electron');
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
 const { Engine, collect, TCP_PORT } = require('./engine.js');
+const { Wifi } = require('./wifi.js');
 const { needsZip, zip, cleanZips } = require('./zip.js');
 
-let win, engine, picked = [], pickedName = '', pickedNote = '', zipping = '', job = 0, notice = '', blocker = null, timer = null, quitting = false;
+let win, engine, wifi, picked = [], pickedName = '', pickedNote = '', zipping = '', job = 0, notice = '', blocker = null, timer = null, quitting = false;
 const cfgPath = () => path.join(app.getPath('userData'), 'device.json');
 function config() {
   try {
@@ -26,6 +27,7 @@ function push() {
     const s = engine.state();
     s.notice = notice || s.notice;
     s.version = app.getVersion();
+    s.net = wifi.state();
     s.picked = { count: picked.length, size: picked.reduce((a, f) => a + f.size, 0), name: pickedName, note: pickedNote, zipping };
     win.webContents.send('state', s);
   }, 60);
@@ -68,6 +70,8 @@ const commands = {
   confirm: (id) => engine.confirm(id),
   forget: (id) => engine.forget(id),
   mail: () => shell.openExternal('mailto:connect.kalas@gmail.com?subject=Vegam'),
+  join: (code) => wifi.start(code),
+  leave: () => wifi.leave(),
   accept: (id) => engine.answer(id, true),
   decline: (id) => engine.answer(id, false),
   cancel: (id) => engine.cancel(id),
@@ -93,6 +97,9 @@ function openWindow() {
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
 }
 
+// Vegam never talks to the internet, so the browser engine inside it must not either.
+app.commandLine.appendSwitch('disable-component-update');
+app.commandLine.appendSwitch('disable-background-networking');
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
@@ -102,6 +109,8 @@ else {
     const c = config();
     save(c);
     engine = new Engine({ ...c, os: { darwin: 'mac', win32: 'windows' }[process.platform] || 'linux', saveDir: path.join(app.getPath('downloads'), 'Vegam'), stateFile: path.join(app.getPath('userData'), 'unfinished.json'), pairsFile: path.join(app.getPath('userData'), 'trusted.json') });
+    wifi = new Wifi({ changed: push, moved: () => engine.moved(), active: () => engine.active() });
+    session.defaultSession.setSpellCheckerEnabled(false);
     cleanZips();
     engine.on('state', push);
     const tell = (title, body) => {
@@ -123,6 +132,6 @@ else {
     if (quitting || !engine) return;
     e.preventDefault();
     quitting = true;
-    engine.stop().finally(() => { cleanZips(); app.quit(); });
+    engine.stop().then(() => Promise.race([wifi.leave(), new Promise((r) => setTimeout(r, 8000))])).finally(() => { cleanZips(); app.quit(); });
   });
 }

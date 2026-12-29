@@ -17,6 +17,7 @@ import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
@@ -36,7 +37,7 @@ import app.vegam.core.Engine;
 
 public class MainActivity extends Activity {
     static volatile boolean visible;
-    private static final int PICK = 1, PICK_DIR = 3, MAX_FILES = 20000;
+    private static final int PICK = 1, PICK_DIR = 3, SCAN = 4, WIFI = 5, ASK = 6, MAX_FILES = 20000;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WebView web;
@@ -46,6 +47,8 @@ public class MainActivity extends Activity {
     /** Counts choices, so an older folder scan that finishes late is ignored. */
     private volatile int job;
     private volatile int found;
+    /** What to go on with once a permission or Wi-Fi is there: host, scan, or join. */
+    private String wish = "", wishCode = "";
 
     private final class Picked implements Engine.Source {
         Uri uri;
@@ -133,6 +136,11 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int req, int res, Intent d) {
+        if (req == WIFI) { if (ShareService.net != null && ShareService.net.wifiOn()) grant(true); else { say("Wi-Fi is off. Turn it on to connect."); } return; }
+        if (req == SCAN) {
+            if (res == RESULT_OK && d != null && ShareService.net != null) ShareService.net.join(d.getStringExtra("ssid"), d.getStringExtra("pass"));
+            return;
+        }
         if (req == PICK_DIR && res == RESULT_OK && d != null && d.getData() != null) { chooseFolder(d.getData()); return; }
         if (req != PICK || res != RESULT_OK || d == null) return;
         List<Uri> uris = new ArrayList<>();
@@ -140,6 +148,46 @@ public class MainActivity extends Activity {
         if (c != null) for (int i = 0; i < c.getItemCount(); i++) uris.add(c.getItemAt(i).getUri());
         else if (d.getData() != null) uris.add(d.getData());
         choose(uris);
+    }
+
+    // ---- Vegam's own hotspot and joining one ----
+
+    private void say(String s) {
+        wish = "";
+        if (ShareService.net != null) ShareService.net.msg = s;
+        push();
+    }
+
+    /** Goes on with the wish, asking for whatever is still missing first. */
+    private void grant(boolean asked) {
+        Net net = ShareService.net;
+        if (net == null || wish.isEmpty()) return;
+        List<String> need = new ArrayList<>();
+        if (wish.equals("host")) {
+            if (Build.VERSION.SDK_INT >= 33) need.add("android.permission.NEARBY_WIFI_DEVICES");
+            else { need.add("android.permission.ACCESS_FINE_LOCATION"); need.add("android.permission.ACCESS_COARSE_LOCATION"); }
+        }
+        if (wish.equals("scan")) need.add("android.permission.CAMERA");
+        boolean ok = need.isEmpty() || checkSelfPermission(need.get(0)) == PackageManager.PERMISSION_GRANTED;
+        if (!ok) {
+            if (!asked) requestPermissions(need.toArray(new String[0]), ASK);
+            else say(wish.equals("scan") ? "Vegam needs the camera to scan. Allow it, or use “Type the code instead”."
+                    : Build.VERSION.SDK_INT >= 33 ? "Android asks for “Nearby devices” before an app may turn on a hotspot. Allow it to go on." : "Android asks for “Location” before an app may turn on a hotspot. Allow the precise one to go on.");
+            return;
+        }
+        if (!net.wifiOn()) {
+            try { startActivityForResult(new Intent(Settings.Panel.ACTION_WIFI), WIFI); } catch (ActivityNotFoundException e) { say("Wi-Fi is off. Turn it on to connect."); }
+            return;
+        }
+        String w = wish;
+        wish = "";
+        if (w.equals("host")) net.startHost();
+        else if (w.equals("scan")) startActivityForResult(new Intent(this, ScanActivity.class), SCAN);
+        else net.join(Net.nameFor(wishCode), wishCode);
+    }
+
+    @Override public void onRequestPermissionsResult(int req, String[] p, int[] r) {
+        if (req == ASK) grant(true);
     }
 
     private void choose(List<Uri> uris) {
@@ -272,6 +320,7 @@ public class MainActivity extends Activity {
             String name = picked.isEmpty() ? "" : !folder.isEmpty() ? folder : picked.get(0).name + (picked.size() > 1 ? " and " + (picked.size() - 1) + " more" : "");
             if (!notice.isEmpty()) s.put("notice", notice);
             s.put("version", version());
+            if (ShareService.net != null) s.put("net", ShareService.net.json());
             s.put("picked", new JSONObject().put("count", picked.size()).put("size", total).put("name", name).put("reading", reading).put("found", found));
             // These two are valid in JSON but end a line in older JavaScript.
             return s.toString().replace("\u2028", " ").replace("\u2029", " ");
@@ -311,6 +360,17 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); }
             catch (ActivityNotFoundException e) { notice = "Open the Files app and look in Download, then Vegam."; push(); }
             return;
+        }
+        Net net = ShareService.net;
+        if (net != null) switch (cmd) {
+            case "hotspot": case "scan": net.msg = ""; wish = cmd.equals("scan") ? "scan" : "host"; grant(false); return;
+            case "join": net.msg = ""; wish = "join"; wishCode = arg; grant(false); return;
+            case "leave": net.leave(); return;
+            case "tether":
+                try { startActivity(new Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings")); }
+                catch (RuntimeException x) { startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS)); }
+                return;
+            default:
         }
         Engine e = ShareService.engine;
         if (e == null) return;

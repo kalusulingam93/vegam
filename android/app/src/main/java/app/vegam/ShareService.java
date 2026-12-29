@@ -37,6 +37,8 @@ public class ShareService extends Service implements Engine.Host {
 
     static volatile Engine engine;
     static volatile Runnable listener;
+    /** Used on the main thread only. */
+    static Net net;
 
     private WifiManager.MulticastLock multicast;
     private WifiManager.WifiLock wifi;
@@ -84,6 +86,7 @@ public class ShareService extends Service implements Engine.Host {
         wake = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vegam:transfer");
         wake.setReferenceCounted(false);
 
+        net = new Net(this, () -> { Runnable r = listener; if (r != null) r.run(); });
         SharedPreferences p = prefs(this);
         String id = p.getString("id", null);
         if (id == null) {
@@ -115,6 +118,8 @@ public class ShareService extends Service implements Engine.Host {
         Engine e = engine;
         engine = null;
         if (e != null) e.stop();
+        net.close();
+        net = null;
         multicast.release();
         if (wifi.isHeld()) wifi.release();
         if (wake.isHeld()) wake.release();
@@ -132,6 +137,10 @@ public class ShareService extends Service implements Engine.Host {
         boolean now = e.active();
         if (now != working) {
             working = now;
+            new android.os.Handler(getMainLooper()).post(() -> {
+                Net x = net;
+                if (x != null) x.hold(now && x.host.equals("off") && x.join.equals("off"));
+            });
             if (now) {
                 wifi.acquire();
                 wake.acquire(6 * 60 * 60 * 1000L);

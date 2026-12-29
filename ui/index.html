@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src 'self' file:; img-src 'self' file:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'self' file:; font-src 'self' file:; img-src 'self' file:">
 <title>Vegam</title>
 <style>
 /* Saira by Omnibus-Type, Anek Tamil by Ek Type (SIL Open Font License, see fonts/OFL.txt) */
@@ -54,7 +54,7 @@ h1 small{display:block;margin-top:2px;font-size:14px;font-weight:400;font-stretc
 #sub{margin-top:8px;font-size:18px;max-width:34em}
 #file{margin-top:2px;color:var(--dim)}
 .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
-.btn{min-height:50px;padding:0 24px;border:1.5px solid var(--edge);border-radius:25px;font-weight:600;text-align:center}
+.btn{min-height:50px;padding:0 24px;border:1.5px solid var(--edge);border-radius:25px;font-weight:600;text-align:center;white-space:nowrap}
 .btn.main{background:var(--ivory);border-color:var(--ivory);color:var(--ink)}
 
 main{padding:30px 20px 36px;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:30px}
@@ -70,7 +70,7 @@ main{padding:30px 20px 36px;display:grid;grid-template-columns:minmax(0,1fr);ali
 .ready .go{background:var(--ivory);border-color:var(--ivory);color:var(--ink)}
 .none{padding:4px 0 10px;border-top:1px solid var(--line);padding-top:16px}
 #addBox{display:grid;gap:12px;padding-top:4px}
-.add{display:flex;gap:10px}
+.add{display:flex;gap:10px}.add .btn{flex:none}.add input{flex:1}
 input{width:100%;min-width:0;min-height:50px;padding:0 16px;border:1.5px solid var(--edge);border-radius:14px;background:none;-webkit-user-select:text;user-select:text}
 input::placeholder{color:#a9ab9d}
 
@@ -98,6 +98,65 @@ dialog::backdrop{background:#15170fcc}
 
 .mac header{padding-left:92px;padding-top:8px;-webkit-app-region:drag}
 .mac header button{-webkit-app-region:no-drag}
+
+/* Start: one dial, cut in two. */
+body:not(.p-start) #start,body:not(.p-connect) #connect,body:not(.p-linked) #linked,body:not(.p-main) .wrap{display:none!important}
+.page{padding:0 24px 28px}
+#start{min-height:calc(100vh - 64px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(20px,4vh,34px);--c:min(100vw - 48px,54vh,460px)}
+.halves{display:grid;gap:8px;width:var(--c)}
+.half{height:calc(var(--c)/2 - 4px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:var(--ivory);color:var(--ink);font-size:clamp(30px,calc(var(--c)*.125),54px);line-height:1.1;font-weight:600;font-stretch:112%;letter-spacing:-.02em;border-radius:999px 999px 0 0;padding-top:6%}
+.half+.half{background:var(--red);color:#fff;border-radius:0 0 999px 999px;padding:0 0 6%}
+.half svg{width:1.1em;height:1.1em;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.words{width:min(100%,460px)}
+.page h2{font-size:clamp(25px,7.6vw,34px);line-height:1.1}
+.words p{margin-top:8px}
+/* Connect: three ways, the right one is chosen by Vegam. */
+#connect{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start;padding-top:4px}
+.back{display:flex;align-items:center;gap:8px;min-height:48px;margin-left:-6px}
+.back svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.seg{display:flex;padding:3px;border:1.5px solid var(--edge);border-radius:26px}
+.seg button{flex:1;min-height:44px;border-radius:22px;text-align:center;font-weight:600}
+.seg button[aria-pressed=true]{background:var(--ivory);color:var(--ink)}
+.opts{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.opt{display:flex;align-items:center;gap:14px;min-height:52px;padding:8px 18px;border:1.5px solid var(--line);border-radius:20px;color:#a9ab9d}
+.opt.on{display:block;background:var(--ivory);border-color:var(--ivory);color:var(--ink);border-radius:24px;padding:15px 18px 8px}
+.opt.on>b{display:flex;align-items:center;gap:14px;font-size:20px;line-height:1.2}
+.opt i{flex:none;display:grid;place-items:center;width:26px;height:26px;border:2px solid #7b7e71;border-radius:50%}
+.opt.on i{background:var(--red);border-color:var(--red)}
+.opt i svg{width:17px;height:17px;fill:none;stroke:#fff;stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
+.pict{display:block;width:210px;height:92px;margin:2px auto 6px;fill:none;stroke:var(--ink);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.pict .w{stroke:var(--red)}
+.row{display:flex;align-items:center;gap:14px;border-top:1px solid #cfc8b3;padding:8px 0;font-size:16px;line-height:1.25}
+.row span{flex:1;min-width:0}.row b{display:block;font-size:19px;font-weight:600}
+.sw{flex:none;width:58px;height:33px;border-radius:17px;border:2px solid #55584c;position:relative}
+.sw::after{content:"";position:absolute;left:6px;top:6px;width:17px;height:17px;border-radius:50%;background:#55584c}
+.sw.on{background:var(--red);border-color:var(--red)}.sw.on::after{left:30px;top:3.5px;width:22px;height:22px;background:var(--ivory)}
+.qr{display:grid;justify-items:center;gap:6px;background:var(--ivory);color:var(--ink);border-radius:28px;padding:18px}
+.qr svg{width:min(214px,34vh);height:min(214px,34vh)}
+.qr b{font-size:clamp(27px,9vw,38px);line-height:1.15;font-weight:600;font-stretch:112%}
+.qr p{text-align:center}
+.wait{display:flex;gap:12px;color:var(--dim);font-size:17px;line-height:1.35}
+.wait::before{content:"";flex:none;width:20px;height:20px;margin-top:2px;border:2.5px solid #ffc83d;border-right-color:transparent;border-radius:50%;animation:spin 1.6s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.down{display:grid;gap:12px;margin-top:4px}
+#linked{min-height:calc(100vh - 64px);display:grid;align-content:center;justify-items:center;gap:24px}
+#linked .pill{background:var(--ivory);border-radius:999px;padding:26px 40px;width:min(100%,420px)}
+#linked .pict{width:100%;height:auto;margin:0}
+.strip{display:flex;align-items:center;gap:12px;margin:14px 20px 0;padding-left:16px;border:1.5px solid var(--edge);border-radius:25px;min-height:48px}
+.strip svg{flex:none;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.strip b{flex:1;font-weight:600}.strip .text{flex:none;padding:0 16px 0 4px;font-size:16px}
+.p-start .strip,.p-connect .strip,.p-linked .strip{display:none}
+#tip{margin-top:8px;color:var(--dim);font-size:16px;max-width:34em}
+@media (max-width:719px){.p-connect:not(.mac) header{display:none}.p-connect #connect{padding-top:8px}}
+@media (min-width:720px){
+  .strip{margin:10px 36px 0}
+  #start{flex-direction:row;gap:64px;--c:min(46vw,100vh - 150px,500px)}#start .words{width:min(38vw,420px)}
+  .page h2{font-size:clamp(34px,4vw,44px)}
+  #connect{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);column-gap:56px;max-width:1040px;margin:0 auto;padding:0 40px 32px;min-height:calc(100vh - 64px);align-content:center}
+  #connect .back{grid-column:1/-1}#connect .opts{grid-column:2;grid-row:2/6;align-self:center}#connect>:not(.back):not(.opts){grid-column:1}#connect .down{align-content:start}
+  .dialbox{height:calc(100vh - 124px)!important}#dial,.live #dial{--d:min(46vw,100vh - 170px,620px)!important}
+}
+@media (prefers-reduced-motion:reduce){.wait::before{animation:none}}
 @media (max-width:359px){#me{max-width:84px}}
 /* Wide: the dial stays put on the left, everything else moves on the right. */
 @media (min-width:720px){
@@ -113,13 +172,26 @@ dialog::backdrop{background:#15170fcc}
 @media (prefers-reduced-motion:reduce){#needle,#arc{transition:none}}
 </style>
 </head>
-<body>
+<body class="p-start">
 <header>
   <img src="logo.png" alt="">
   <h1>Vegam<small>by Kalas</small></h1>
   <button class="cut" id="me" title="This device"></button>
   <button class="round" id="aboutBtn" aria-label="About"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.2v.1"/></svg></button>
 </header>
+<section class="page" id="start">
+  <div class="halves">
+    <button class="half" id="goSend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5.5 11.5L12 5l6.5 6.5"/></svg>Send</button>
+    <button class="half" id="goReceive">Receive<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 12.5L12 19l6.5-6.5"/></svg></button>
+  </div>
+  <div class="words"><h2>What do you want to do?</h2><p class="dim">Press Send on the device that has the files. Press Receive on the other one.</p></div>
+</section>
+<section class="page" id="connect"></section>
+<section class="page" id="linked" aria-live="polite">
+  <div class="pill"><svg class="pict" viewBox="0 0 342 110" aria-hidden="true"><path d="M61 24h34v62H61zM73 78h10M247 24h34v62h-34zM259 78h10"/><path class="w" d="M150 55l15 16 28-33" stroke-width="7"/></svg></div>
+  <div class="words"><h2>Connected</h2><p class="dim" id="linkedTo"></p></div>
+</section>
+<div class="strip" id="strip"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="stripIcon" d=""/></svg><b class="cut" id="stripText"></b><button class="text" id="stripBtn"></button></div>
 <div class="wrap" id="wrap">
   <div class="dialbox"><svg id="dial" viewBox="0 0 400 400" role="img" aria-label="Speed">
     <circle cx="200" cy="200" r="200" fill="#f3eddc"/>
@@ -134,6 +206,7 @@ dialog::backdrop{background:#15170fcc}
     <div class="line"><p class="big" id="big" aria-live="polite"></p><p id="side"></p></div>
     <p id="sub"></p>
     <p class="cut" id="file"></p>
+    <p id="tip"></p>
     <div class="acts" id="acts"></div>
   </section>
   <main>
@@ -141,7 +214,7 @@ dialog::backdrop{background:#15170fcc}
     <section>
       <div class="head"><h2 id="devHead"></h2><button class="text" id="all" hidden>Send to all</button></div>
       <div id="peers"></div>
-      <p class="none dim" id="nopeers">Looking for devices. Open Vegam on the other one and join the same Wi-Fi or hotspot.</p>
+      <p class="none dim" id="nopeers">No device is connected yet.</p>
       <button class="text" id="addBtn" aria-expanded="false">Not in the list?</button>
       <div id="addBox" hidden>
         <p class="dim">Type the address shown under “Not in the list?” on the other device.</p>
@@ -181,6 +254,7 @@ dialog::backdrop{background:#15170fcc}
   <button class="btn main" id="aClose">Close</button>
 </div></dialog>
 
+<script src="qr.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const call = (cmd, arg = '') => window.vegamNative.call(cmd, String(arg));
@@ -249,7 +323,7 @@ function stage() {
     if (t.status === 'active' || t.status === 'paused') {
       big = Math.floor(pct * 100) + '%'; kind = 'num'; part = pct; acts = [cancel];
       file = t.files > 1 ? `${t.fileIndex.toLocaleString('en')} of ${count(t.files)}: ${t.current}` : t.current;
-      if (t.status === 'paused') sub = 'Connection lost. It continues from here when both devices are back on the same Wi-Fi.';
+      if (t.status === 'paused') sub = ours() ? 'Connection lost. Vegam is joining again and goes on from here by itself.' : 'Connection lost. It continues from here when both devices are back on the same Wi-Fi.';
       else { speed = t.speed; side = t.speed ? `${time((t.total - t.bytes) / t.speed)} left` : ''; sub = `${size(t.bytes)} of ${size(t.total)}`; }
     }
     if (!live(t)) {
@@ -267,6 +341,9 @@ function stage() {
   } else if (p.count) {
     big = p.name; kind = 'name'; sub = `${count(p.count)}, ${size(p.size)}${p.note ? `, ${p.note}` : ''}`;
     acts = [['Change', () => call('pick')], ['Clear', () => call('clearPicked')]];
+  } else if (role === 'receive' && !over) {
+    big = 'Ready to receive'; sub = friends().length ? `Choose the files on ${friends().length === 1 ? friends()[0].name : 'the other device'}. They show up here for you to accept.` : 'Connect the other device first.';
+    acts = [['Send files instead', () => { role = 'send'; draw(); }]];
   } else {
     big = over ? 'Drop it here' : 'What do you want to send?'; sub = desk ? 'Choose it here, or drop it on this window.' : '';
     acts = [['Choose files', () => call('pick'), true], ['Choose folder', () => call('pickDir')]];
@@ -274,6 +351,8 @@ function stage() {
   dial(speed, over && !t ? 1 : part, t ? t.id : '');
   $('wrap').classList.toggle('live', !!t && (kind === 'num' || t.status === 'done'));
   $('big').className = 'big ' + kind; $('big').setAttribute('aria-live', kind === 'num' ? 'off' : 'polite');
+  // A slow network is worth a hint, because Vegam's own hotspot is usually much faster.
+  set('tip', t && t.status === 'done' && t.total > 3e7 && t.speed && t.speed < 8e6 && !ours() ? 'This network is slow. For more speed next time, press Disconnect and use the hotspot of one of these phones.' : '');
   set('who', who); set('big', big); set('side', side); set('sub', sub); set('file', file);
   when('acts', [t && t.id, acts.map((a) => a[0])], () => $('acts').replaceChildren(...acts.map(([label, run, main]) => { const b = el('button', 'btn' + (main ? ' main' : ''), label); b.onclick = run; return b; })));
   return t;
@@ -302,7 +381,134 @@ function known(d) {
   r.append(el('b', 'mid cut', d.name), b);
   return r;
 }
+// ---- start and connect ----
+
+let page = 'start', role = '', to = 'phone', typing = false, linkTimer = null;
+const net = () => (S && S.net) || { host: 'off', join: 'off', msg: '' };
+const ours = () => net().host === 'on' || net().join !== 'off';
+const friends = () => (S ? S.peers.filter((d) => !d.old) : []);
+const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back';
+function show(p) { page = p; clearTimeout(linkTimer); scrollTo(0, 0); draw(); }
+function go(r) { role = r; typing = false; if (friends().length) { link(); draw(); } else show('connect'); }
+function link() {
+  page = 'linked';
+  $('linkedTo').textContent = `${friends().map((d) => d.name).join(', ')}${ours() ? '' : '. Both are on the same network, so there is nothing to turn on.'}`;
+  clearTimeout(linkTimer);
+  linkTimer = setTimeout(() => { if (page === 'linked') show('main'); }, 1400);
+}
+function leave() { call('leave'); role = ''; typing = false; show('start'); }
+
+const PIC = { phone: (x) => `M${x - 17} 24h34v62h-34zM${x - 5} 78h10`, computer: (x) => `M${x - 34} 28h68v44h-68zM${x - 44} 80h88` };
+function picture(left, right, host) {
+  const v = svg('svg', { class: 'pict', viewBox: '26 8 290 94', 'aria-hidden': 'true' }), k = host === 'left' ? 1 : -1, x0 = host === 'left' ? (left === 'phone' ? 116 : 142) : (right === 'phone' ? 226 : 200);
+  v.append(svg('path', { d: PIC[left](84) + PIC[right](258) }), svg('path', { class: 'w', d: [0, 1, 2].map((i) => `M${x0 + k * i * 15} ${43 - i * 7}q${k * (8 + i * 2)} ${12 + i * 7} 0 ${24 + i * 14}`).join('') }));
+  return v;
+}
+function option(label, on, ...inside) {
+  const o = el('div', 'opt' + (on ? ' on' : '')), i = el('i');
+  if (!on) { o.setAttribute('aria-disabled', 'true'); o.append(i, el('span', '', label)); return o; }
+  i.append(svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' })); i.firstChild.append(svg('path', { d: 'M5 12.5l4.5 5L19 7' }));
+  const b = el('b'); b.append(i, el('span', '', label)); o.append(b, ...inside);
+  return o;
+}
+function row(who, what, on) { const r = el('div', 'row'), t = el('span', '', who); t.append(el('b', '', `${what} ${on ? 'on' : 'off'}`)); r.append(t, el('span', 'sw' + (on ? ' on' : ''))); r.lastChild.setAttribute('aria-hidden', 'true'); r.lastChild.style.flex = 'none'; return r; }
+const button = (label, run, main) => { const b = el('button', 'btn' + (main ? ' main' : ''), label); b.onclick = run; return b; };
+const linkBtn = (label, run) => { const b = el('button', 'text', label); b.onclick = run; return b; };
+function qrCode(text) {
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  const n = q.getModuleCount(); let d = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+  const v = svg('svg', { viewBox: `-2 -2 ${n + 4} ${n + 4}`, role: 'img', 'aria-label': 'Code to scan' });
+  v.append(svg('path', { d, fill: '#23251f' }));
+  return v;
+}
+const esc = (t) => t.replace(/([\\;,:"])/g, '\\$1');
+const four = (c) => c.replace(/(.{4})(?=.)/g, '$1 ');
+const SAME = 'Same Wi-Fi or another hotspot', WAIT = 'Waiting for the other device. Moves on by itself.';
+function codeForm(busy) {
+  const f = el('form', 'down'), l = el('label', 'down'), i = el('input'), b = button(busy ? 'Connecting' : 'Connect', null, true);
+  i.id = 'joinCode'; i.autocomplete = 'off'; i.spellcheck = false; i.maxLength = 12; i.placeholder = 'K4TM 7Q2P'; i.setAttribute('autocapitalize', 'characters'); i.style.textTransform = 'uppercase'; i.value = codeForm.last || '';
+  i.oninput = () => { codeForm.last = i.value; }; i.disabled = b.disabled = busy;
+  l.append(el('span', 'dim', 'Code on the phone'), i); f.append(l, b);
+  f.onsubmit = (e) => { e.preventDefault(); const c = i.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length === 8) call('join', c); else i.focus(); };
+  return f;
+}
+function connectPage() {
+  const n = net(), desk = S.self.os !== 'android', out = [], back = el('button', 'back'), down = el('div', 'down');
+  back.innerHTML = BACK; back.onclick = leave; out.push(back);
+  const old = S.peers.find((d) => d.old), msg = old ? `${old.name} has an older Vegam. Install the new one on it.` : n.msg || '';
+  const note = msg ? [el('p', 'notice', msg)] : [];
+  const joining = n.join !== 'off';
+  if (desk) {
+    out.push(el('h2', '', 'Connect the two devices'), el('p', 'dim', role === 'send' ? 'On the phone, press Receive, then Turn on hotspot. Type the code it shows.' : 'On the phone, press Send, choose Computer, then Turn on hotspot. Type the code it shows.'), ...note);
+    down.append(codeForm(n.join === 'joining'));
+    if (joining) { down.append(el('p', 'wait', n.join === 'on' ? WAIT : 'Joining the phone. This can take half a minute.'), button('Cancel', () => call('leave'))); } else down.append(el('p', 'dim', 'Two computers? Join both to the same Wi-Fi.'));
+    const o = el('div', 'opts');
+    o.append(option('Hotspot on this computer', false), option('Hotspot on the phone', true, picture('computer', 'phone', 'right'), row('This computer', 'Wi-Fi', true), row('The phone', 'Hotspot', true)), option(SAME, false));
+    out.push(down, o);
+    return out;
+  }
+  const host = role === 'receive' || to === 'computer';
+  if (role === 'send' && n.host !== 'on') {
+    const g = el('div', 'seg'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Sending to');
+    for (const [k, label] of [['phone', 'Phone'], ['computer', 'Computer']]) { const b = el('button', '', label); b.setAttribute('aria-pressed', String(to === k)); b.onclick = () => { if (to !== k) { to = k; typing = false; if (n.host !== 'off' || joining) call('leave'); draw(); } }; g.append(b); }
+    const d = el('div'); d.append(el('p', 'dim', 'Sending to'), g); out.push(d);
+  }
+  if (host && n.host === 'on') {
+    const q = el('div', 'qr'), sw = el('div', 'row');
+    q.append(qrCode(`WIFI:T:WPA;S:${esc(n.ssid)};P:${esc(n.pass)};;`));
+    if (n.code) q.append(el('b', '', four(n.code))); else q.append(el('p', '', `Wi-Fi name ${n.ssid}, password ${n.pass}`));
+    sw.append(el('span', '', ''), el('span', 'sw on')); sw.firstChild.append(el('b', '', 'Hotspot on this phone')); sw.lastChild.style.flex = 'none'; sw.style.borderColor = 'var(--line)';
+    out.push(el('h2', '', 'Hotspot is on'), q, el('p', '', (role === 'send' ? '' : 'Phone: press Send there, then scan this. ') + (n.code ? 'Computer: type the code in Vegam.' : 'Computer: join this name in its Wi-Fi list.')), sw, ...note);
+    down.append(el('p', 'wait', WAIT), button('Turn off hotspot', () => call('leave')));
+    out.push(down);
+    return out;
+  }
+  const o = el('div', 'opts'), other = to === 'computer' && role === 'send' ? 'The computer' : 'The other device';
+  if (host && n.tether) {
+    out.push(el('h2', '', 'This phone’s hotspot is already on'), el('p', '', `It was turned on in the phone’s settings. Choose this phone in the Wi-Fi list of ${other.toLowerCase()}. Or turn it off, and Vegam turns on its own.`), ...note);
+    down.append(el('p', 'wait', WAIT), button('Open hotspot settings', () => call('tether')));
+  } else if (host) {
+    const busy = n.host === 'starting';
+    o.append(option('Hotspot on this phone', true, picture('phone', to === 'computer' && role === 'send' ? 'computer' : 'phone', 'left'), row('This phone', 'Hotspot', false), row(other, 'Wi-Fi', true)), option(`Hotspot on ${other.toLowerCase()}`, false), option(SAME, false));
+    out.push(el('h2', '', 'Connect the two devices'), o, ...note);
+    const b = button(busy ? 'Turning on' : 'Turn on hotspot', () => call('hotspot'), true); b.disabled = busy; down.append(b);
+  } else if (n.tether) {
+    o.append(option('Hotspot on this phone', false), option('Hotspot on the other phone', true, picture('phone', 'phone', 'right'), row('This phone', 'Hotspot', false), row('This phone', 'Wi-Fi', true)), option(SAME, false));
+    out.push(el('h2', '', 'Turn off this phone’s hotspot'), el('p', '', 'It was turned on in the phone’s settings, so only the settings can turn it off.'), o, ...note);
+    down.append(button('Open hotspot settings', () => call('tether'), true));
+  } else {
+    o.append(option('Hotspot on this phone', false), option('Hotspot on the other phone', true, picture('phone', 'phone', 'right'), row('This phone', 'Wi-Fi', true), row('The other phone', 'Hotspot', true)), option(SAME, false));
+    out.push(el('h2', '', 'Connect the two phones'), o, ...note);
+    if (joining) down.append(el('p', 'wait', n.join === 'on' ? WAIT : 'Connecting. If the phone asks, press Connect.'), button('Cancel', () => call('leave')));
+    else if (typing) down.append(codeForm(false), linkBtn('Scan instead', () => { typing = false; draw(); }));
+    else down.append(button('Scan to connect', () => call('scan'), true), linkBtn('Type the code instead', () => { typing = true; draw(); $('joinCode').focus(); }));
+  }
+  out.push(down);
+  return out;
+}
+function pages() {
+  const s = S, p = s.picked || {}, near = friends(), busy = s.transfers.some(live) || !!s.offer;
+  if (busy && page !== 'main') { page = 'main'; clearTimeout(linkTimer); role = role || (s.offer || s.transfers.find(live).dir === 'receive' ? 'receive' : 'send'); }
+  // Files shared from another app, or dropped here, already say what the person wants.
+  if (page === 'start' && (p.count || p.zipping || p.reading)) { role = 'send'; if (near.length) page = 'main'; else page = 'connect'; }
+  if (page === 'main' && p.count) role = 'send';
+  if (page === 'connect' && near.length) link();
+  if (page === 'connect') when('connect', [s.net, role, to, typing, s.self.os, s.peers.map((d) => [d.name, d.old])], () => $('connect').replaceChildren(...connectPage()));
+  else sig.connect = '';
+  for (const k of ['start', 'connect', 'linked', 'main']) document.body.classList.toggle('p-' + k, page === k);
+  $('stripIcon').setAttribute('d', near.length ? 'M5 12.5l4.5 5L19 7' : 'M6 6l12 12M18 6L6 18');
+  $('stripText').textContent = near.length ? `Connected to ${near.length === 1 ? near[0].name : `${near.length} devices`}` : net().join === 'joining' ? 'Joining again' : 'Not connected';
+  $('stripBtn').textContent = near.length ? ours() ? 'Disconnect' : 'Start over' : 'Connect';
+  $('stripBtn').hidden = busy;
+}
+$('goSend').onclick = () => go('send');
+$('goReceive').onclick = () => go('receive');
+$('stripBtn').onclick = () => { if (friends().length) leave(); else show(role ? 'connect' : 'start'); };
+
 function draw() {
+  if (!S) return;
+  pages();
   const s = S, p = s.picked || { count: 0, size: 0, name: '' }, busy = p.zipping || p.reading || '', ready = p.count > 0 && !busy;
   document.body.classList.toggle('mac', s.self.os === 'mac');
   // Choosing something new puts the finished transfer away.
@@ -362,8 +568,8 @@ $('aClose').onclick = () => $('about').close();
 $('mail').onclick = (e) => { e.preventDefault(); call('mail'); };
 for (const x of ['self', 'about']) $(x).addEventListener('click', (e) => { if (e.target === $(x)) $(x).close(); });
 // The phone's Back button closes an open sheet first.
-window.vegamBack = () => { for (const x of ['self', 'about']) if ($(x).open) { $(x).close(); return true; } if ($('offer').open) return true; return false; };
-const drag = (v) => { if (over !== v) { over = v; if (S) draw(); } };
+window.vegamBack = () => { for (const x of ['self', 'about']) if ($(x).open) { $(x).close(); return true; } if ($('offer').open) return true; if (page === 'connect') { leave(); return true; } return false; };
+const drag = (v) => { if (over !== v) { over = v; if (v && page === 'start' && S) { role = 'send'; page = friends().length ? 'main' : 'start'; } if (S) draw(); } };
 for (const n of ['dragenter', 'dragover']) addEventListener(n, (e) => { e.preventDefault(); drag(true); });
 for (const n of ['dragleave', 'drop']) addEventListener(n, (e) => { e.preventDefault(); if (n === 'drop' || !e.relatedTarget) drag(false); });
 // The desktop app delivers state as a message from its own preload script.

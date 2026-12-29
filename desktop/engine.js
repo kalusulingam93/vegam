@@ -284,6 +284,8 @@ class Engine extends EventEmitter {
     try { this.udp.send(this.packet(kind, extra), UDP_PORT, addr, () => {}); } catch {}
   }
   broadcast(kind) { for (const i of interfaces()) this.udpSend(kind, i.bcast); }
+  // This computer moved to another network: forget who was there and search again.
+  moved() { this.peers.clear(); if (this.udp) this.tick(); }
   tick() {
     this.broadcast('here');
     const now = Date.now();
