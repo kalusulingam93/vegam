@@ -391,7 +391,6 @@ public class MainActivity extends Activity {
         switch (cmd) {
             case "send": if (!picked.isEmpty()) e.sendToPeer(arg, picked); break;
             case "sendAddr": if (!picked.isEmpty()) e.sendToAddress(arg, picked); break;
-            case "sendAll": if (!picked.isEmpty()) e.sendToAll(picked); break;
             case "confirm": e.confirm(arg); break;
             case "forget": e.forget(arg); break;
             case "accept": e.answer(arg, true); break;

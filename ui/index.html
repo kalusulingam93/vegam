@@ -68,6 +68,7 @@ main{padding:30px 20px 36px;display:grid;grid-template-columns:minmax(0,1fr);ali
 .mid b{display:block;font-size:20px;font-weight:600;line-height:1.25}
 .mid .dim{font-size:16px;line-height:1.3}
 .go{flex:none;border:1.5px solid var(--edge);border-radius:22px;padding:9px 18px;font-weight:600;font-size:16px}
+.state{color:var(--ivory)!important;font-weight:600}
 .ready .go{background:var(--ivory);border-color:var(--ivory);color:var(--ink)}
 .none{padding:4px 0 10px;border-top:1px solid var(--line);padding-top:16px}
 #addBox{display:grid;gap:12px;padding-top:4px}
@@ -97,6 +98,7 @@ dialog::backdrop{background:#15170fcc}
 .about a{color:inherit;text-underline-offset:4px;display:inline-block;padding:4px 0}
 .about .btn{justify-self:stretch}
 
+.mac #home{margin-left:-6px}
 .mac header{padding-left:92px;padding-top:8px;-webkit-app-region:drag}
 .mac header button{-webkit-app-region:no-drag}
 
@@ -143,10 +145,19 @@ body:not(.p-start) #start,body:not(.p-connect) #connect,body:not(.p-linked) #lin
 #linked{min-height:calc(100vh - 64px);display:grid;align-content:center;justify-items:center;gap:24px}
 #linked .pill{background:var(--ivory);border-radius:999px;padding:26px 40px;width:min(100%,420px)}
 #linked .pict{width:100%;height:auto;margin:0}
-.strip{display:flex;align-items:center;gap:12px;margin:14px 20px 0;padding-left:16px;border:1.5px solid var(--edge);border-radius:25px;min-height:48px}
+.strip{display:flex;align-items:center;gap:12px;margin:14px 20px 0;padding-left:16px;border:1.5px solid var(--edge);border-radius:26px;min-height:54px}
 .strip svg{flex:none;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
-.strip b{flex:1;font-weight:600}.strip .text{flex:none;padding:0 16px 0 4px;font-size:16px}
+.strip b{font-size:18px;line-height:1.2}.strip .dim{display:block;font-size:14px;line-height:1.2}
 .p-start .strip,.p-connect .strip,.p-linked .strip{display:none}
+#stripBtn{flex:none;min-height:42px;margin:4px;padding:0 16px;border:0;border-radius:21px;background:var(--ivory);color:var(--ink);font-weight:600;font-size:16px;white-space:nowrap}
+#stripBtn[hidden]+i{width:12px}
+#home{margin-left:-12px;margin-right:-8px}#home svg{stroke-width:2.2;stroke-linejoin:round}
+body:not(.p-main) #home{display:none}
+.chosen{border:1.5px solid var(--edge);border-radius:18px;padding:12px 16px}
+.chosen+.head{margin-top:16px}.chosen .acts{margin-top:10px}.chosen .btn{min-height:44px;padding:0 18px}
+.pickrow{display:flex;align-items:center;gap:16px;width:100%;min-height:74px;border-top:1px solid #cfc8b3;padding:10px 0}
+.pickrow svg{flex:none;width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pickrow b{display:block;font-size:20px;line-height:1.2;font-weight:600}
 #tip{margin-top:8px;color:var(--dim);font-size:16px;max-width:34em}
 @media (max-width:719px){.p-connect:not(.mac) header{display:none}.p-connect #connect{padding-top:8px}}
 @media (min-width:720px){
@@ -175,6 +186,7 @@ body:not(.p-start) #start,body:not(.p-connect) #connect,body:not(.p-linked) #lin
 </head>
 <body class="p-start">
 <header>
+  <button class="round" id="home" aria-label="Back to Send and Receive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
   <img src="logo.png" alt="">
   <h1>Vegam<small>by Kalas</small></h1>
   <button class="cut" id="me" title="This device"></button>
@@ -192,13 +204,15 @@ body:not(.p-start) #start,body:not(.p-connect) #connect,body:not(.p-linked) #lin
   <div class="pill"><svg class="pict" viewBox="0 0 342 110" aria-hidden="true"><path d="M61 24h34v62H61zM73 78h10M247 24h34v62h-34zM259 78h10"/><path class="w" d="M150 55l15 16 28-33" stroke-width="7"/></svg></div>
   <div class="words"><h2>Connected</h2><p class="dim" id="linkedTo"></p></div>
 </section>
-<div class="strip" id="strip"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="stripIcon" d=""/></svg><b class="cut" id="stripText"></b><button class="text" id="stripBtn"></button></div>
+<div class="strip" id="strip"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="stripIcon" d=""/></svg><span class="mid"><span class="dim" id="stripHead">Connected to</span><b class="cut" id="stripText"></b></span><button id="stripBtn"></button><i></i></div>
 <div class="wrap" id="wrap">
   <div class="dialbox"><svg id="dial" viewBox="0 0 400 400" role="img" aria-label="Speed">
     <circle cx="200" cy="200" r="200" fill="#f3eddc"/>
     <circle id="arc" cx="200" cy="200" r="189" fill="none" stroke="#d8391a" stroke-width="11" stroke-dasharray="0 1200" transform="rotate(135 200 200)"/>
     <g id="marks"></g>
-    <text id="now" x="200" y="310" text-anchor="middle" font-size="25" font-weight="600" fill="#23251f"></text>
+    <path id="maxMark" stroke="#008f75" stroke-width="9" stroke-linecap="round"/>
+    <text id="now" x="200" y="324" text-anchor="middle" font-size="26" font-weight="600" fill="#23251f"></text>
+    <text id="maxText" x="200" y="352" text-anchor="middle" font-size="22" font-weight="600" fill="#006b57"></text>
     <g id="needle"><path d="M344 200L200 205.6L168 200L200 194.4z" fill="#d8391a"/></g>
     <circle cx="200" cy="200" r="17" fill="#23251f"/><circle cx="200" cy="200" r="6" fill="#f3eddc"/>
   </svg></div>
@@ -213,7 +227,8 @@ body:not(.p-start) #start,body:not(.p-connect) #connect,body:not(.p-linked) #lin
   <main>
     <p class="notice" id="notice" hidden></p>
     <section>
-      <div class="head"><h2 id="devHead"></h2><button class="text" id="all" hidden>Send to all</button></div>
+      <div class="chosen" id="chosen" hidden><p class="dim" id="chosenHead"></p><p class="cut"><b id="chosenName"></b></p><p class="dim" id="chosenInfo"></p><div class="acts" id="chosenActs"></div></div>
+      <div class="head"><h2 id="devHead"></h2></div>
       <div id="peers"></div>
       <p class="none dim" id="nopeers">No device is connected yet.</p>
       <button class="text" id="addBtn" aria-expanded="false">Not in the list?</button>
@@ -236,6 +251,15 @@ body:not(.p-start) #start,body:not(.p-connect) #connect,body:not(.p-linked) #lin
   <p class="warn" id="oWarn" hidden></p>
   <div class="codebox" id="oCodeBox"><p>First time with this device. Accept only if it shows this same code.</p><p class="code2" id="oCode"></p></div>
   <div class="two"><button class="btn" id="no">Decline</button><button class="btn main" id="yes">Accept</button></div>
+</div></dialog>
+<dialog id="change" aria-labelledby="cTitle"><div class="sheet">
+  <div><h2 id="cTitle" tabindex="-1" autofocus>Change device</h2><p class="dim" id="cInfo"></p></div>
+  <div>
+    <button class="pickrow" id="cSwitch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></svg><span class="mid"><b>Switch to another device</b><span class="dim" id="cSwitchInfo"></span></span></button>
+    <button class="pickrow" id="cAdd"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="mid"><b>Add one more device</b><span class="dim">The others stay. Shows the hotspot code again</span></span></button>
+    <button class="pickrow" id="cLeave"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><span class="mid"><b id="cLeaveName">Disconnect</b><span class="dim">Back to Send and Receive</span></span></button>
+  </div>
+  <button class="btn main" id="cStay">Stay</button>
 </div></dialog>
 <dialog id="self" aria-labelledby="rTitle"><form class="sheet" method="dialog">
   <h2 id="rTitle">This device</h2>
@@ -287,17 +311,20 @@ function scale(max) {
   $('marks').replaceChildren(...out);
 }
 // The needle shows megabytes a second; the red rim fills as the transfer completes.
-function dial(speed, part, id) {
-  const mb = speed / 1e6;
+function dial(speed, part, id, max = 0) {
+  const mb = speed / 1e6, top = max / 1e6, say = (n) => `${n < 9.95 ? n.toFixed(1) : Math.round(n)} MB/s`;
   if (dial.id !== id) { dial.id = id; dial.max = 60; }
-  while (mb > dial.max && dial.max < 7680) dial.max *= 2;
+  while (Math.max(mb, top) > dial.max && dial.max < 7680) dial.max *= 2;
   scale(dial.max);
   $('needle').style.transform = `rotate(${(mb ? 135 + 270 * mb / dial.max : 121).toFixed(1)}deg)`;
   const L = 2 * Math.PI * 189;
   $('arc').setAttribute('stroke-dasharray', `${(L * .75 * Math.min(1, part)).toFixed(1)} ${L.toFixed(1)}`);
-  const text = mb ? `${mb < 9.95 ? mb.toFixed(1) : Math.round(mb)} MB/s` : 'MB/s';
+  const text = mb ? say(mb) : 'MB/s', a = (135 + 270 * top / dial.max) * Math.PI / 180, at = (r) => `${(200 + r * Math.cos(a)).toFixed(1)} ${(200 + r * Math.sin(a)).toFixed(1)}`;
   $('now').textContent = text;
-  $('dial').setAttribute('aria-label', mb ? `Speed ${text}` : 'Speed');
+  // The green mark stays where the needle was at its highest.
+  $('maxText').textContent = top ? `Max ${say(top)}` : '';
+  $('maxMark').setAttribute('d', top ? `M${at(177)}L${at(160)}` : '');
+  $('dial').setAttribute('aria-label', (mb ? `Speed ${text}` : 'Speed') + (top ? `, highest ${say(top)}` : ''));
 }
 
 function stage() {
@@ -331,7 +358,7 @@ function stage() {
     }
     if (!live(t)) {
       const done = ['Done', () => { closed = t.id; draw(); }, true];
-      if (t.status === 'done') { part = 1; speed = t.speed; big = send ? 'Sent' : 'Received'; sub = `${count(t.files)}, ${size(t.total)}${t.secs ? ` in ${time(t.secs)}` : ''}`; acts = [done]; if (!send) acts.push(['Open folder', () => call('open')]); }
+      if (t.status === 'done') { part = 1; speed = t.speed; big = send ? 'Sent' : 'Received'; sub = `${count(t.files)}, ${size(t.total)}${t.secs ? ` in ${time(t.secs)}` : ''}`; acts = [done]; if (!send) acts.push(['Open folder', () => call('open')]); if (t.speed) file = `Average ${size(t.speed)}/s${t.max ? `, max ${size(t.max)}/s` : ''}`; }
       if (t.status === 'declined') { big = 'Declined'; sub = `${t.peer} did not accept the files.`; }
       if (t.status === 'cancelled') { big = 'Cancelled'; sub = t.error ? `Stopped on ${t.peer}.` : ''; }
       if (t.status === 'failed') { big = send ? 'Not sent' : 'Not received'; sub = t.error; }
@@ -341,7 +368,7 @@ function stage() {
     big = 'Reading folder'; sub = p.found ? `${count(p.found)} so far` : ''; file = p.reading; acts = [['Cancel', () => call('clearPicked')]];
   } else if (p.zipping) {
     big = 'Zipping'; sub = 'Many small files travel faster as one zip.'; file = p.zipping; acts = [['Cancel', () => call('clearPicked')]];
-  } else if (p.count) {
+  } else if (p.count && role !== 'receive') {
     big = p.name; kind = 'name'; sub = `${count(p.count)}, ${size(p.size)}${p.note ? `, ${p.note}` : ''}`;
     acts = [['Change', () => call('pick')], ['Clear', () => call('clearPicked')]];
   } else if (role === 'receive' && !over) {
@@ -351,21 +378,28 @@ function stage() {
     big = over ? 'Drop it here' : 'What do you want to send?'; sub = desk ? 'Choose it here, or drop it on this window.' : '';
     acts = [['Choose files', () => call('pick'), true], ['Choose folder', () => call('pickDir')]];
   }
-  dial(speed, over && !t ? 1 : part, t ? t.id : '');
+  dial(speed, over && !t ? 1 : part, t ? t.id : '', t && (kind === 'num' || t.status === 'done') ? t.max || 0 : 0);
   $('wrap').classList.toggle('live', !!t && (kind === 'num' || t.status === 'done'));
   $('big').className = 'big ' + kind; $('big').setAttribute('aria-live', kind === 'num' ? 'off' : 'polite');
   // A slow network is worth a hint, because Vegam's own hotspot is usually much faster.
-  set('tip', t && t.status === 'done' && t.total > 3e7 && t.speed && t.speed < 8e6 && !ours() ? 'This network is slow. For more speed next time, press Disconnect and use the hotspot of one of these phones.' : '');
+  set('tip', t && t.status === 'done' && t.total > 3e7 && t.speed && t.speed < 8e6 && !ours() ? 'This network is slow. For more speed next time, press Change device and use the hotspot of one of these phones.' : '');
   set('who', who); set('big', big); set('side', side); set('sub', sub); set('file', file);
   when('acts', [t && t.id, acts.map((a) => a[0])], () => $('acts').replaceChildren(...acts.map(([label, run, main]) => { const b = el('button', 'btn' + (main ? ' main' : ''), label); b.onclick = run; return b; })));
   return t;
 }
-function device(d, ready) {
+// What this device already got, or is getting, of the files chosen now.
+function sending(d, p) {
+  const mine = S.transfers.filter((t) => t.dir === 'send' && t.peerId === d.id), same = (t) => t.files === p.count && t.total === p.size;
+  const on = mine.find((t) => live(t) && same(t)) || mine.find(live), done = !on && p.count && mine.find((t) => t.status === 'done' && same(t));
+  return { text: on ? (on.bytes ? `${on.status === 'paused' ? 'Paused at' : 'Sending'} ${Math.floor(on.bytes / (on.total || 1) * 100)}%` : 'Waiting for Accept') : done ? 'Sent' : '', stop: !!on && same(on) };
+}
+function device(d, ready, st) {
   const b = el('button', 'dev' + (ready && !d.old ? ' ready' : '')), m = el('span', 'mid'), v = svg('svg', { viewBox: '0 0 34 34', 'aria-hidden': 'true' });
   v.append(svg('path', { d: ICON[d.os] || ICON.other }));
   m.append(el('b', 'cut', d.name), el('span', 'dim', (OS[d.os] || 'Device') + (d.old ? '. Install the new Vegam on it.' : d.trusted ? ', trusted' : '')));
+  if (st.text) { m.lastChild.textContent = st.text; m.lastChild.classList.add('state'); }
   b.append(v, m);
-  if (d.old) b.disabled = true; else b.append(el('span', 'go', ready ? 'Send' : 'Choose files'));
+  if (d.old || (ready && st.stop)) b.disabled = true; else b.append(el('span', 'go', ready ? st.text === 'Sent' ? 'Send again' : 'Send' : 'Choose files'));
   b.onclick = () => call(ready ? 'send' : 'pick', d.id);
   return b;
 }
@@ -386,20 +420,41 @@ function known(d) {
 }
 // ---- start and connect ----
 
-let page = 'start', role = '', to = 'phone', typing = false, linkTimer = null;
+let page = 'start', role = '', to = 'phone', typing = false, linkTimer = null, fresh = false;
+// Devices that were here before the person asked for a different or an extra one.
+let known0 = null, adding = false;
 const net = () => (S && S.net) || { host: 'off', join: 'off', msg: '' };
 const ours = () => net().host === 'on' || net().join !== 'off';
 const friends = () => (S ? S.peers.filter((d) => !d.old) : []);
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back';
 function show(p) { page = p; clearTimeout(linkTimer); scrollTo(0, 0); draw(); }
-function go(r) { role = r; typing = false; if (friends().length) { link(); draw(); } else show('connect'); }
+function go(r) { role = r; typing = false; known0 = null; adding = false; if (friends().length) { link(); draw(); } else show('connect'); }
 function link() {
   page = 'linked';
   $('linkedTo').textContent = `${friends().map((d) => d.name).join(', ')}${ours() ? '' : '. Both are on the same network, so there is nothing to turn on.'}`;
   clearTimeout(linkTimer);
   linkTimer = setTimeout(() => { if (page === 'linked') show('main'); }, 1400);
 }
-function leave() { call('leave'); role = ''; typing = false; show('start'); }
+function leave() { call('leave'); role = ''; typing = false; known0 = null; adding = false; show('start'); }
+const busyNow = () => !!S && (S.transfers.some(live) || !!S.offer);
+// Back on the connect page: from here the person came either from the start or from the page with the files.
+function goBack() { if (adding || (known0 && friends().length)) { adding = false; known0 = null; show('main'); } else leave(); }
+function another(add) {
+  $('change').close();
+  known0 = friends().map((d) => d.id); adding = add; typing = false;
+  if (!add) { role = role || 'send'; call('leave'); }
+  show('connect');
+}
+function change() {
+  const names = friends().map((d) => d.name), one = names.length === 1 ? names[0] : `${names.length} devices`, busy = busyNow();
+  $('cInfo').textContent = busy ? 'Files are moving now, so the others stay connected.' : `You are connected to ${one}. The files you chose stay ready.`;
+  $('cSwitchInfo').textContent = ours() ? `Disconnects ${one}, then connects the new one` : 'For a device that is not in the list on this page';
+  $('cSwitch').hidden = $('cLeave').hidden = busy;
+  $('cAdd').hidden = net().host !== 'on';
+  $('cLeaveName').textContent = ours() ? 'Disconnect' : 'Start over';
+  $('cStay').textContent = names.length === 1 ? `Stay with ${names[0]}` : 'Stay';
+  $('change').showModal();
+}
 
 const PIC = { phone: (x) => `M${x - 17} 24h34v62h-34zM${x - 5} 78h10`, computer: (x) => `M${x - 34} 28h68v44h-68zM${x - 44} 80h88` };
 function picture(left, right, host) {
@@ -438,7 +493,7 @@ function codeForm(busy) {
 }
 function connectPage() {
   const n = net(), desk = S.self.os !== 'android', out = [], back = el('button', 'back'), down = el('div', 'down');
-  back.innerHTML = BACK; back.onclick = leave; out.push(back);
+  back.innerHTML = BACK; back.onclick = goBack; out.push(back);
   const old = S.peers.find((d) => d.old), msg = old ? `${old.name} has an older Vegam. Install the new one on it.` : n.msg || '';
   const note = msg ? [el('p', 'notice', msg)] : [];
   const joining = n.join !== 'off';
@@ -451,8 +506,8 @@ function connectPage() {
     out.push(down, o);
     return out;
   }
-  const host = role === 'receive' || to === 'computer';
-  if (role === 'send' && n.host !== 'on') {
+  const host = adding || role === 'receive' || to === 'computer';
+  if (role === 'send' && n.host !== 'on' && !adding) {
     const g = el('div', 'seg'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Sending to');
     for (const [k, label] of [['phone', 'Phone'], ['computer', 'Computer']]) { const b = el('button', '', label); b.setAttribute('aria-pressed', String(to === k)); b.onclick = () => { if (to !== k) { to = k; typing = false; if (n.host !== 'off' || joining) call('leave'); draw(); } }; g.append(b); }
     const d = el('div'); d.append(el('p', 'dim', 'Sending to'), g); out.push(d);
@@ -462,8 +517,8 @@ function connectPage() {
     q.append(qrCode(`WIFI:T:WPA;S:${esc(n.ssid)};P:${esc(n.pass)};;`));
     if (n.code) q.append(el('b', '', four(n.code))); else q.append(el('p', '', `Wi-Fi name ${n.ssid}, password ${n.pass}`));
     sw.append(el('span', '', ''), el('span', 'sw on')); sw.firstChild.append(el('b', '', 'Hotspot on this phone')); sw.lastChild.style.flex = 'none'; sw.style.borderColor = 'var(--line)';
-    out.push(el('h2', '', 'Hotspot is on'), q, el('p', '', (role === 'send' ? '' : 'Phone: press Send there, then scan this. ') + (n.code ? 'Computer: type the code in Vegam.' : 'Computer: join this name in its Wi-Fi list.')), sw, ...note);
-    down.append(el('p', 'wait', WAIT), button('Turn off hotspot', () => call('leave')));
+    out.push(el('h2', '', adding ? 'Add one more device' : 'Hotspot is on'), q, el('p', '', (adding ? 'Phone: press Send there, then scan this. The others stay connected. ' : role === 'send' ? '' : 'Phone: press Send there, then scan this. ') + (n.code ? 'Computer: type the code in Vegam.' : 'Computer: join this name in its Wi-Fi list.')), sw, ...note);
+    down.append(el('p', 'wait', WAIT), adding ? button('Done', goBack) : button('Turn off hotspot', () => call('leave')));
     out.push(down);
     return out;
   }
@@ -491,39 +546,59 @@ function connectPage() {
   return out;
 }
 function pages() {
-  const s = S, p = s.picked || {}, near = friends(), busy = s.transfers.some(live) || !!s.offer;
-  if (busy && page !== 'main') { page = 'main'; clearTimeout(linkTimer); role = role || (s.offer || s.transfers.find(live).dir === 'receive' ? 'receive' : 'send'); }
+  const s = S, p = s.picked || {}, near = friends(), busy = busyNow();
+  // A question from another device, or files that begin to move, always come first. Adding one more device may go on meanwhile.
+  if (busy && page !== 'main' && !(adding && !s.offer && !s.transfers.some((x) => x.confirm))) { page = 'main'; adding = false; known0 = null; clearTimeout(linkTimer); role = role || (s.offer || s.transfers.find(live).dir === 'receive' ? 'receive' : 'send'); }
   // Files shared from another app, or dropped here, already say what the person wants.
-  if (page === 'start' && (p.count || p.zipping || p.reading)) { role = 'send'; if (near.length) page = 'main'; else page = 'connect'; }
-  if (page === 'main' && p.count) role = 'send';
-  if (page === 'connect' && near.length) link();
-  if (page === 'connect') when('connect', [s.net, role, to, typing, s.self.os, s.peers.map((d) => [d.name, d.old])], () => $('connect').replaceChildren(...connectPage()));
+  if (page === 'start' && fresh) { role = 'send'; if (near.length) page = 'main'; else page = 'connect'; }
+  if (page === 'main' && fresh) role = 'send';
+  // A device that went away and came back counts as new.
+  if (known0) known0 = known0.filter((id) => near.some((d) => d.id === id));
+  if (page === 'connect' && near.some((d) => !known0 || !known0.includes(d.id))) { known0 = null; adding = false; link(); }
+  if (page === 'connect') when('connect', [s.net, role, to, typing, adding, s.self.os, s.peers.map((d) => [d.name, d.old])], () => $('connect').replaceChildren(...connectPage()));
   else sig.connect = '';
   for (const k of ['start', 'connect', 'linked', 'main']) document.body.classList.toggle('p-' + k, page === k);
   $('stripIcon').setAttribute('d', near.length ? 'M5 12.5l4.5 5L19 7' : 'M6 6l12 12M18 6L6 18');
-  $('stripText').textContent = near.length ? `Connected to ${near.length === 1 ? near[0].name : `${near.length} devices`}` : net().join === 'joining' ? 'Joining again' : 'Not connected';
-  $('stripBtn').textContent = near.length ? ours() ? 'Disconnect' : 'Start over' : 'Connect';
-  $('stripBtn').hidden = busy;
+  $('stripHead').hidden = !near.length;
+  $('stripText').textContent = near.length ? near.length === 1 ? near[0].name : `${near.length} devices` : net().join === 'joining' ? 'Joining again' : 'Not connected';
+  $('stripBtn').textContent = near.length ? 'Change device' : 'Connect';
+  $('stripBtn').hidden = busy && net().host !== 'on';
+  $('home').hidden = busy;
+  if ($('change').open && (page !== 'main' || !near.length)) $('change').close();
 }
 $('goSend').onclick = () => go('send');
 $('goReceive').onclick = () => go('receive');
-$('stripBtn').onclick = () => { if (friends().length) leave(); else show(role ? 'connect' : 'start'); };
+$('stripBtn').onclick = () => { if (friends().length) change(); else if (busyNow()) another(true); else show(role ? 'connect' : 'start'); };
+$('home').onclick = () => show('start');
+$('cSwitch').onclick = () => another(false);
+$('cAdd').onclick = () => another(true);
+$('cLeave').onclick = () => { $('change').close(); leave(); };
+$('cStay').onclick = () => $('change').close();
 
 function draw() {
   if (!S) return;
+  const c = S.picked || {}, ps = `${c.name}|${c.count}|${c.size}|${c.zipping || c.reading || ''}`;
+  fresh = ps !== pickSig && !!(c.count || c.zipping || c.reading); pickSig = ps;
   pages();
   const s = S, p = s.picked || { count: 0, size: 0, name: '' }, busy = p.zipping || p.reading || '', ready = p.count > 0 && !busy;
   document.body.classList.toggle('mac', s.self.os === 'mac');
   // Choosing something new puts the finished transfer away.
-  const ps = `${p.name}|${p.count}|${p.size}|${busy}`;
-  if (ps !== pickSig) { pickSig = ps; if (ready || busy) { const w = s.transfers.find((t) => t.id === watching); if (w && !live(w)) closed = watching; } }
+  if (fresh) { const w = s.transfers.find((t) => t.id === watching); if (w && !live(w)) closed = watching; }
   const t = stage();
   $('me').textContent = s.self.name;
   $('ver').textContent = s.version || '';
   set('notice', s.notice || '');
   $('devHead').textContent = ready ? 'Send to' : 'Nearby';
-  $('all').hidden = !ready || s.peers.filter((d) => !d.old).length < 2;
-  when('peers', [s.peers.map((d) => [d.id, d.name, d.os, d.old, d.trusted]), ready], () => $('peers').replaceChildren(...s.peers.map((d) => device(d, ready))));
+  // While something is being sent, the same files stay chosen for the next device, and can be changed.
+  const more = !!t && t.dir === 'send' && t.status !== 'connecting' && !t.confirm && (p.count > 0 || !!busy);
+  $('chosen').hidden = !more;
+  if (more) {
+    set('chosenHead', p.reading ? 'Reading folder' : p.zipping ? 'Zipping' : 'Next device gets');
+    $('chosenName').textContent = busy || p.name; set('chosenInfo', busy ? '' : `${count(p.count)}, ${size(p.size)}`);
+    when('chosenActs', !!busy, () => $('chosenActs').replaceChildren(...(busy ? [button('Cancel', () => call('clearPicked'))] : [button('Change files', () => call('pick')), button('Choose folder', () => call('pickDir'))])));
+  }
+  const states = s.peers.map((d) => sending(d, p));
+  when('peers', [s.peers.map((d) => [d.id, d.name, d.os, d.old, d.trusted]), states, ready], () => $('peers').replaceChildren(...s.peers.map((d, i) => device(d, ready, states[i]))));
   $('nopeers').hidden = s.peers.length > 0;
   $('ips').textContent = s.self.ips.length ? `This device: ${s.self.ips.join(' or ')}` : 'This device is not on Wi-Fi or a hotspot.';
   const trusted = s.trusted || [];
@@ -542,14 +617,13 @@ function draw() {
     set('oWarn', o.warn ? 'This may not be the device you trusted before. If the codes differ, decline.' : o.low >= 0 ? `Free space here may be too small: ${size(o.low)} is free.` : '');
     $('oCodeBox').hidden = !o.code;
     $('oCode').textContent = spaced(o.code);
-    for (const x of ['self', 'about']) if ($(x).open) $(x).close();
+    for (const x of ['self', 'about', 'change']) if ($(x).open) $(x).close();
     if (!d.open) d.showModal();
   } else if (!o) { d.dataset.id = ''; if (d.open) d.close(); }
 }
 window.onVegamState = (s) => { S = s; draw(); };
 $('open').onclick = () => call('open');
 $('clr').onclick = () => call('clearFinished');
-$('all').onclick = () => call('sendAll');
 // A second request can take the first one's place under the finger, so taps right after a change do not count.
 let shownAt = 0;
 new MutationObserver(() => { shownAt = Date.now(); }).observe($('offer'), { attributes: true, attributeFilter: ['data-id'] });
@@ -569,9 +643,9 @@ $('self').querySelector('form').onsubmit = () => { const n = $('newName').value.
 $('aboutBtn').onclick = () => $('about').showModal();
 $('aClose').onclick = () => $('about').close();
 $('mail').onclick = (e) => { e.preventDefault(); call('mail'); };
-for (const x of ['self', 'about']) $(x).addEventListener('click', (e) => { if (e.target === $(x)) $(x).close(); });
+for (const x of ['self', 'about', 'change']) $(x).addEventListener('click', (e) => { if (e.target === $(x)) $(x).close(); });
 // The phone's Back button closes an open sheet first.
-window.vegamBack = () => { for (const x of ['self', 'about']) if ($(x).open) { $(x).close(); return true; } if ($('offer').open) return true; if (page === 'connect') { leave(); return true; } return false; };
+window.vegamBack = () => { for (const x of ['self', 'about', 'change']) if ($(x).open) { $(x).close(); return true; } if ($('offer').open) return true; if (page === 'connect') { goBack(); return true; } if (page === 'main' && !busyNow()) { show('start'); return true; } return false; };
 const drag = (v) => { if (over !== v) { over = v; if (v && page === 'start' && S) { role = 'send'; page = friends().length ? 'main' : 'start'; } if (S) draw(); } };
 for (const n of ['dragenter', 'dragover']) addEventListener(n, (e) => { e.preventDefault(); drag(true); });
 for (const n of ['dragleave', 'drop']) addEventListener(n, (e) => { e.preventDefault(); if (n === 'drop' || !e.relatedTarget) drag(false); });

@@ -38,11 +38,11 @@ public class Peer {
             if (c[0].equals("cancel")) e[0].cancel(e[0].state().getJSONArray("transfers").getJSONObject(0).getString("id"));
             if (c[0].equals("confirm")) e[0].confirm(e[0].state().getJSONArray("transfers").getJSONObject(0).getString("id"));
             if (c[0].equals("forget")) e[0].forget(c[1]);
-            if (c[0].equals("send") || c[0].equals("all")) { List<Engine.Source> fs = new ArrayList<>();
+            if (c[0].equals("send")) { List<Engine.Source> fs = new ArrayList<>();
                 for (int i = 2; i < c.length; i++) { File f = new File(c[i]); fs.add(new Engine.Source() {
                     public String name() { return f.getName(); } public long size() { return f.length(); } public long modified() { return f.lastModified(); }
                     public InputStream open() throws Exception { return new FileInputStream(f); } }); }
-                if (c[0].equals("all")) e[0].sendToAll(fs); else e[0].sendToPeer(c[1], fs); }
+                e[0].sendToPeer(c[1], fs); }
             if (c[0].equals("quit")) { e[0].stop(); Thread.sleep(300); System.exit(0); }
         }
     }

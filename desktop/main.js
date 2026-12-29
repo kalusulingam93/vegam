@@ -66,7 +66,6 @@ const commands = {
   clearPicked: () => { job++; zipping = ''; picked = []; notice = ''; push(); },
   send: (id) => picked.length && engine.sendToPeer(id, picked),
   sendAddr: (a) => picked.length && engine.sendTo(a, TCP_PORT, a, picked),
-  sendAll: () => picked.length && engine.sendToAll(picked),
   confirm: (id) => engine.confirm(id),
   forget: (id) => engine.forget(id),
   mail: () => shell.openExternal('mailto:connect.kalas@gmail.com?subject=Vegam'),

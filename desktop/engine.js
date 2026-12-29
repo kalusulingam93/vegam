@@ -317,7 +317,7 @@ class Engine extends EventEmitter {
     return {
       self: { name: this.name, os: this.osName, ips: interfaces().map((i) => i.ip), port: this.port, saveDir: this.saveDir },
       peers: [...this.peers.values()].map(({ id, name, os: o, addr, old }) => ({ id, name, os: o, addr, old, trusted: Object.hasOwn(this.pairs, id) })).sort((a, b) => a.name.localeCompare(b.name)),
-      transfers: this.transfers.map((t) => ({ ...Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'link' && k[0] !== '_')), again: !!t._files && ['failed', 'declined', 'cancelled'].includes(t.status) })),
+      transfers: this.transfers.map((t) => ({ ...Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'link' && k[0] !== '_')), peerId: t._peerId || '', again: !!t._files && ['failed', 'declined', 'cancelled'].includes(t.status) })),
       offer: this.offers.length ? this.offers[0].view : null,
       trusted: Object.entries(this.pairs).map(([id, p]) => ({ id, name: p.name, os: p.os })),
       notice: this.notice,
@@ -325,7 +325,7 @@ class Engine extends EventEmitter {
   }
 
   newTransfer(dir, peer, link) {
-    const t = { id: String(++this.seq), dir, peer, status: 'connecting', code: '', bytes: 0, total: 0, files: 0, fileIndex: 0, current: '', trusted: false, confirm: false, warn: false, speed: 0, secs: 0, error: '', link };
+    const t = { id: String(++this.seq), dir, peer, status: 'connecting', code: '', bytes: 0, total: 0, files: 0, fileIndex: 0, current: '', trusted: false, confirm: false, warn: false, speed: 0, max: 0, secs: 0, error: '', link };
     this.transfers.unshift(t);
     this.transfers = this.transfers.filter((x, i) => i < 30 || !Engine.finished(x));
     return t;
@@ -336,7 +336,10 @@ class Engine extends EventEmitter {
     t._moved = (t._moved || 0) + n;
     const now = Date.now();
     if (!t._start) t._start = now;
-    if (!t._t) { t._t = now; t._b = t.bytes; }
+    if (!t._t) { t._t = now; t._b = t.bytes; t._w = now + 800; t._wb = -1; }
+    // The highest speed over a full second. The first moments only fill the computer's own buffers, so they do not count.
+    if (now >= t._w && t._wb < 0) { t._w = now; t._wb = t.bytes; }
+    if (t._wb >= 0 && now - t._w >= 1000) { t.max = Math.max(t.max, (t.bytes - t._wb) * 1000 / (now - t._w)); t._w = now; t._wb = t.bytes; }
     if (now - t._t >= 400) {
       const inst = (t.bytes - t._b) * 1000 / (now - t._t);
       t.speed = t.speed ? t.speed * 0.6 + inst * 0.4 : inst;
@@ -349,6 +352,7 @@ class Engine extends EventEmitter {
     if (status === 'done' && t._start) {
       t.secs = Math.max(1, Date.now() - t._start) / 1000;
       t.speed = t._moved / t.secs;
+      t.max = Math.max(t.max, t.speed);
     }
     t.status = status; t.error = error; t.confirm = false;
     if (t.dir === 'receive' && status !== 'cancelled') this.emit('finished', t);
@@ -374,7 +378,6 @@ class Engine extends EventEmitter {
     const t = this.transfers.find((x) => x.id === id);
     if (t && t.confirm) { t.confirm = false; t._yes = true; if (t._wakeYes) t._wakeYes(); this.changed(); }
   }
-  sendToAll(files) { for (const p of [...this.peers.values()]) if (!p.old) this.sendTo(p.addrs, p.port, p.name, files, p.id); }
   again(id) {
     const t = this.transfers.find((x) => x.id === id);
     if (!t || !t._files || !Engine.finished(t)) return;

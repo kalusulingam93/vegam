@@ -102,7 +102,8 @@ public final class Engine {
         byte[] key;
         Session session;
         int files, fileIndex;
-        double speed;
+        double speed, max;
+        long wMark, wBytes;
         volatile Link link;
         /** confirm: this person still has to compare the codes. talk: the other side is already listening for files. */
         boolean trusted, confirm, warn, yes, talk;
@@ -497,7 +498,7 @@ public final class Engine {
             for (Transfer t : transfers) {
                 ts.put(new JSONObject().put("id", t.id).put("dir", t.dir).put("peer", t.peer).put("status", t.status)
                         .put("code", t.code).put("bytes", t.bytes).put("total", t.total).put("files", t.files)
-                        .put("fileIndex", t.fileIndex).put("current", t.current).put("speed", t.speed).put("secs", t.secs).put("error", t.error)
+                        .put("fileIndex", t.fileIndex).put("current", t.current).put("speed", t.speed).put("max", t.max).put("peerId", t.peerId == null ? "" : t.peerId).put("secs", t.secs).put("error", t.error)
                         .put("trusted", t.trusted).put("confirm", t.confirm).put("warn", t.warn)
                         .put("again", t.src != null && t.finished() && !t.status.equals("done")));
             }
@@ -534,6 +535,7 @@ public final class Engine {
             if (status.equals("done") && t.t0 > 0) {
                 t.secs = Math.max(1, System.currentTimeMillis() - t.t0) / 1000.0;
                 t.speed = t.moved / t.secs;
+                t.max = Math.max(t.max, t.speed);
             }
             t.status = status; t.error = error; t.confirm = false;
             notifyAll();
@@ -550,7 +552,10 @@ public final class Engine {
             long now = System.currentTimeMillis();
             t.last = now;
             if (t.t0 == 0) t.t0 = now;
-            if (t.tMark == 0) { t.tMark = now; t.bMark = t.bytes; }
+            if (t.tMark == 0) { t.tMark = now; t.bMark = t.bytes; t.wMark = now + 800; t.wBytes = -1; }
+            // The highest speed over a full second. The first moments only fill the phone's own buffers, so they do not count.
+            if (now >= t.wMark && t.wBytes < 0) { t.wMark = now; t.wBytes = t.bytes; }
+            if (t.wBytes >= 0 && now - t.wMark >= 1000) { t.max = Math.max(t.max, (t.bytes - t.wBytes) * 1000.0 / (now - t.wMark)); t.wMark = now; t.wBytes = t.bytes; }
             if (now - t.tMark >= 400) {
                 double inst = (t.bytes - t.bMark) * 1000.0 / (now - t.tMark);
                 t.speed = t.speed > 0 ? t.speed * 0.6 + inst * 0.4 : inst;
@@ -622,12 +627,6 @@ public final class Engine {
         Peer p;
         synchronized (this) { p = peers.get(peerId); }
         if (p != null) pool.execute(() -> sendTo(p.addrs, p.port, p.name, files, p.id));
-    }
-
-    public void sendToAll(List<? extends Source> files) {
-        List<Peer> all;
-        synchronized (this) { all = new ArrayList<>(peers.values()); }
-        for (Peer p : all) if (!p.old) pool.execute(() -> sendTo(p.addrs, p.port, p.name, files, p.id));
     }
 
     public void sendToAddress(String addr, List<? extends Source> files) {
