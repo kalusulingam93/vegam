@@ -6,10 +6,11 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'self' file:; font-src 'self' file:; img-src 'self' file:">
 <title>Vegam</title>
 <style>
+/* All parts need the same weight and width ranges, or older web views load none of them. */
 /* Saira by Omnibus-Type, Anek Tamil by Ek Type (SIL Open Font License, see fonts/OFL.txt) */
 @font-face{font-family:Saira;src:url(fonts/latin.woff2) format("woff2");font-weight:100 900;font-stretch:50% 125%;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-200B,U+200E-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:Saira;src:url(fonts/latin-ext.woff2) format("woff2");font-weight:100 900;font-stretch:50% 125%;unicode-range:U+0100-02BA,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C0}
-@font-face{font-family:Saira;src:url(fonts/tamil.woff2) format("woff2");font-weight:100 800;font-stretch:75% 125%;unicode-range:U+0964-0965,U+0B82-0BFA,U+200C-200D,U+20B9,U+25CC}
+@font-face{font-family:Saira;src:url(fonts/tamil.woff2) format("woff2");font-weight:100 900;font-stretch:50% 125%;unicode-range:U+0964-0965,U+0B82-0BFA,U+200C-200D,U+20B9,U+25CC}
 
 /* A car's speedometer: ivory face, red needle, graphite dashboard. */
 :root{--dash:#33362f;--ivory:#f3eddc;--red:#d8391a;--ink:#23251f;--dim:#d6d1c0;--line:#575b50;--edge:#8d9083;color-scheme:dark}
@@ -576,9 +577,6 @@ for (const n of ['dragenter', 'dragover']) addEventListener(n, (e) => { e.preven
 for (const n of ['dragleave', 'drop']) addEventListener(n, (e) => { e.preventDefault(); if (n === 'drop' || !e.relatedTarget) drag(false); });
 // The desktop app delivers state as a message from its own preload script.
 addEventListener('message', (e) => { if (e.source === window && e.data && e.data.vegamState) window.onVegamState(e.data.vegamState); });
-addEventListener('securitypolicyviolation', (e) => console.warn('VEGAMFONT csp ' + e.blockedURI + ' ' + e.violatedDirective));
-document.fonts.load('600 20px Saira', 'Vegam').then((f) => { const c = document.createElement('canvas').getContext('2d'), w = (x) => { c.font = '600 40px ' + x; return c.measureText('Receive').width; }; console.warn('VEGAMFONT loaded ' + f.length + ' ' + [...document.fonts].map((x) => x.status).join() + ' widths ' + w('Saira') + ' ' + w('sans-serif') + ' body ' + getComputedStyle(document.body).fontFamily + ' ' + location.href + ' ' + navigator.userAgent); }, (e) => console.warn('VEGAMFONT error ' + e));
-fetch('fonts/latin.woff2').then((r) => r.arrayBuffer().then((b) => console.warn('VEGAMFONT fetch ' + r.status + ' ' + b.byteLength + ' ' + r.type)), (e) => console.warn('VEGAMFONT fetch ' + e));
 scale(60); dial(0, 0, '');
 if (window.vegamNative) call('ready');
 </script>
