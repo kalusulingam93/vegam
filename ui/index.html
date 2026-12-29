@@ -576,7 +576,9 @@ for (const n of ['dragenter', 'dragover']) addEventListener(n, (e) => { e.preven
 for (const n of ['dragleave', 'drop']) addEventListener(n, (e) => { e.preventDefault(); if (n === 'drop' || !e.relatedTarget) drag(false); });
 // The desktop app delivers state as a message from its own preload script.
 addEventListener('message', (e) => { if (e.source === window && e.data && e.data.vegamState) window.onVegamState(e.data.vegamState); });
-if (window.FontFaceSet && document.fonts) document.fonts.load('600 20px Saira', 'Vegam').then((f) => { if (!f.length) console.warn('Vegam: font missing'); }, (e) => console.warn('Vegam: font ' + e));
+addEventListener('securitypolicyviolation', (e) => console.warn('VEGAMFONT csp ' + e.blockedURI + ' ' + e.violatedDirective));
+document.fonts.load('600 20px Saira', 'Vegam').then((f) => { const c = document.createElement('canvas').getContext('2d'), w = (x) => { c.font = '600 40px ' + x; return c.measureText('Receive').width; }; console.warn('VEGAMFONT loaded ' + f.length + ' ' + [...document.fonts].map((x) => x.status).join() + ' widths ' + w('Saira') + ' ' + w('sans-serif') + ' body ' + getComputedStyle(document.body).fontFamily + ' ' + location.href + ' ' + navigator.userAgent); }, (e) => console.warn('VEGAMFONT error ' + e));
+fetch('fonts/latin.woff2').then((r) => r.arrayBuffer().then((b) => console.warn('VEGAMFONT fetch ' + r.status + ' ' + b.byteLength + ' ' + r.type)), (e) => console.warn('VEGAMFONT fetch ' + e));
 scale(60); dial(0, 0, '');
 if (window.vegamNative) call('ready');
 </script>
