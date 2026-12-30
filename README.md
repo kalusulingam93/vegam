@@ -5,74 +5,83 @@
 
 Free, open-source file sharing between Android, Windows and Mac over local Wi-Fi or a hotspot. No internet, no
 account and no server: files go straight from one device to the other, encrypted. The first time two devices meet, both
-people compare a 6-digit code. The app is in English; this guide is in Tamil written with English letters.
+people compare a 6-digit code.
 
-> **Beta.** It uses standard encryption but has not had an independent security review. Report problems in
-> [Issues](https://github.com/kalusulingam93/vegam/issues), in Tamil or English.
-> இது சோதனைப் பதிப்பு. பிழை இருந்தால் Issues பக்கத்தில் தமிழிலேயே எழுதலாம்.
+> **Beta.** It uses standard encryption but has not had an independent security review. Please report problems in
+> [Issues](https://github.com/kalusulingam93/vegam/issues).
 
-## 1. Download / பதிவிறக்கம்
+## 1. Download
 
 **Version 1.5.0**
 
 | Device | File |
 |---|---|
-| Android 10+ | [Vegam-Android.apk](https://github.com/kalusulingam93/vegam/raw/main/app/Vegam-Android.apk) |
-| Windows 10/11 | [Vegam-Windows-Setup.exe](https://github.com/kalusulingam93/vegam/releases/download/build-20/Vegam-Windows-Setup.exe) |
+| Android 10 or later | [Vegam-Android.apk](https://github.com/kalusulingam93/vegam/raw/main/app/Vegam-Android.apk) |
+| Windows 10 or 11 | [Vegam-Windows-Setup.exe](https://github.com/kalusulingam93/vegam/releases/download/build-20/Vegam-Windows-Setup.exe) |
 | Mac, M1 or newer | [Vegam-Mac-arm64.dmg](https://github.com/kalusulingam93/vegam/releases/download/build-20/Vegam-Mac-arm64.dmg) |
 | Mac, older Intel | [Vegam-Mac-x64.dmg](https://github.com/kalusulingam93/vegam/releases/download/build-20/Vegam-Mac-x64.dmg) |
 
-Releases-la irukkura `Vegam-Android-testkey.apk`-a install pannaadheenga; mela irukkura Android link-a use pannunga.
+Do not install `Vegam-Android-testkey.apk` from older releases. Use the Android link above.
 
 ## 2. Install
 
-| Device | File | Warning vandha |
-|---|---|---|
-| Android 10+ | `Vegam-Android.apk` | Browser-ku "Install unknown apps" allow pannunga |
-| Windows 10/11 | `Vegam-Windows-Setup.exe` | "More info" > "Run anyway" |
-| Mac M1 illa pudhusu | `Vegam-Mac-arm64.dmg` | App-a Applications-ku drag panni open pannunga. Block aana System Settings > Privacy & Security > **Open Anyway** |
-| Pazhaya Intel Mac | `Vegam-Mac-x64.dmg` | Mela maadhiri |
+| Device | If you see a warning |
+|---|---|
+| Android | Allow your browser to "Install unknown apps" |
+| Windows | Choose "More info", then "Run anyway" |
+| Mac | Drag the app to Applications and open it. If it is blocked, go to System Settings > Privacy & Security > **Open Anyway** |
 
-Windows, Mac file-la innum paid signature illa, adhanaala dhaan warning varudhu. Mela irukkura link-la irundhu download panna file-ku mattum adha thaandunga.
+The Windows and Mac files do not have a paid signature yet, which is why the warning appears. Continue past it only for
+files downloaded from the links above.
 
-**Mukkiyam:**
-- **Windows firewall** kekkumbodhu **Private, Public rendaiyum** allow pannunga. Illana Windows-ku file vara mudiyaadhu.
-- **Mac** "find devices on your local network" kekkumbodhu **Allow** kudunga.
-- **Android:** 1.2 illa adhukku munnaadi version irundha, adha oru thadavai uninstall pannittu 1.3 podunga. 1.3-la irundhu pudhu version nera mela install aagum. Vaangina files Download-laye irukkum.
+**Important:**
+- **Windows firewall:** when asked, allow both **Private** and **Public** networks. Otherwise files cannot reach the computer.
+- **Mac:** when asked to "find devices on your local network", choose **Allow**.
+- **Android:** if you have version 1.2 or older, uninstall it once before installing this one. From 1.3 onwards, new versions
+  install over the old one. Files you have received stay in Downloads.
 
 ## 3. Use
 
-1. Rendu device-layum Vegam open pannunga. File irukkura device-la **Send**, matha device-la **Receive**.
-2. Rendum ore Wi-Fi illa hotspot-la irundha thaanaave **Connected** aagum. Illana edhai on pannanum-nu Vegam kaattum:
-   - **Phone-la irundhu phone-ku:** Receive phone-la **Turn on hotspot**. Send phone-la **Scan to connect** panni andha QR-a scan pannunga.
-   - **Phone, computer:** phone-la **Turn on hotspot**. Computer-la andha 8 ezhuthu code-a type pannunga. (Phone-la Send-na mudhalla **Computer** choose pannunga.)
-   - Hotspot-ku phone settings-ku poga vendaam. Mudhal thadavai phone permission kekkum. Indha hotspot-la internet irukkaadhu; **Change device > Disconnect** pannina pazhayapadi varum.
-   - Apparam file choose panni **Send** tap pannunga.
-3. **Mudhal murai mattum:** rendu screen-layum **ore 6-digit code** irukkaa paarunga. Vaangura device-la **Accept**, anuppura device-la **Yes, same code**. Code vera-na Cancel pannunga.
-   Adhukku apparam andha device **trusted**; code varaadhu, Accept mattum podhum.
-4. Files **Downloads > Vegam** folder-la irukkum.
+1. Open Vegam on both devices. Choose **Send** on the device that has the files and **Receive** on the other.
+2. If both are on the same Wi-Fi or hotspot, they show **Connected** by themselves. If not, Vegam tells you what to turn on:
+   - **Phone to phone:** on the receiving phone, tap **Turn on hotspot**. On the sending phone, tap **Scan to connect** and scan
+     the QR code.
+   - **Phone and computer:** on the phone, tap **Turn on hotspot**. On the computer, type the 8-character code. (If the phone is
+     sending, choose **Computer** on it first.)
+   - There is no need to open the phone's hotspot settings. The phone asks for permission the first time. This hotspot has no
+     internet; **Change device > Disconnect** puts everything back.
+   - Then choose the files and tap **Send**.
+3. **The first time only:** check that both screens show the **same 6-digit code**. Tap **Accept** on the receiving device and
+   **Yes, same code** on the sending device. If the codes differ, cancel. After that the device is **trusted**: no code is
+   shown and only Accept is needed.
+4. The files are in the **Downloads > Vegam** folder.
 
-**Device theriyalana:** VPN off pannunga. Office, college, hotel Wi-Fi-la device-to-device block irukkalaam; hotspot use pannunga. Illana matha device-la theriyura address-a **Not in the list?**-la type pannunga.
+**The other device does not appear:** turn off any VPN. Office, college and hotel Wi-Fi may block devices from reaching each
+other; use a hotspot instead. You can also type the address shown on the other device under **Not in the list?**
 
-**Pala device:** ore network-la Vegam open-a irukkura ella device-um list-la varum. Oruthar-ku pogumbodhe aduthavar pakkathula **Send** tap pannalaam. Adhe file choose aagiyirukkum; vera file venum-na **Change files**. Yaarukku pochu-nu list-laye theriyum.
+**Several devices:** every device on the network with Vegam open appears in the list. While one transfer is running you can tap
+**Send** next to another device. The same files stay selected; use **Change files** for different ones. The list shows who has
+received them.
 
-**Vera device-ku maara:** mela **Change device**. Mela irukkura Back ambu Send / Receive page-ku pogum.
+**Switching devices:** tap **Change device** at the top. The Back arrow returns to the Send / Receive page.
 
-**Max speed:** dial-la pachai kuri. Oru muzhu second-la pona adhigapatcha vegam.
+**Highest speed:** the green mark on the dial is the best speed held for a full second.
 
-**Trusted device-a eduka:** mela unga device peru-a tap panni **Forget** pannunga.
+**Removing a trusted device:** tap your device's name at the top, then **Forget**.
 
-**Version:** rendu device-layum ore pudhu version (1.2+) irukkanum. Pazhaya version-oda pudhusu pesaadhu.
+**Versions:** use the same recent version (1.2 or later) on both devices. Older versions cannot talk to newer ones.
 
-**Connection cut aana:** Vegam hotspot-la irundha app thaanaave marupadi serum. 2 nimishathukku thaanaave marupadi connect aagi, vitta edathula irundhu thodarum. Adhukku apparam-na **Send again** tap pannunga.
+**If the connection drops:** on Vegam's hotspot the app rejoins by itself. It keeps trying for 2 minutes and continues from where
+it stopped. After that, tap **Send again**.
 
-**Mac app, neraiya files irukkura folder:** Mac/Windows-la Vegam-ey ZIP panni anuppum. Phone-la **Choose folder** folder-a appadiye anuppum. (Android `Download` folder-a muzhusaa choose panna vidaadhu; ulla irukkura folder choose pannalaam.)
+**Mac apps and folders with many files:** Vegam on Mac and Windows zips them before sending. On a phone, **Choose folder** sends
+the folder as it is. Android does not allow choosing the whole `Download` folder, but folders inside it are fine.
 
-**Speed-ku:** 5 GHz Wi-Fi illa 5 GHz hotspot use pannunga.
+**For the best speed:** use 5 GHz Wi-Fi or a 5 GHz hotspot.
 
-## 4. Ippo illaadhadhu
+## 4. Not available yet
 
-- iPhone, iPad.
+- iPhone and iPad.
 
 ## Developers
 
