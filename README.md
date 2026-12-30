@@ -3,6 +3,12 @@
 **வேகம்:** Android, Windows, Mac சாதனங்களுக்கு இடையே Wi-Fi அல்லது hotspot மூலம் கோப்புகளை அனுப்பும் இலவச, திறந்த மூல செயலி.
 இணையம் தேவையில்லை. கணக்கு தேவையில்லை. கோப்புகள் வேறு எந்த server-க்கும் செல்லாது.
 
+[![Download for Android](https://img.shields.io/badge/Download-Android-2E7D32?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kalusulingam93/vegam/releases/latest/download/Vegam-Android.apk)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-1565C0?style=for-the-badge)](https://github.com/kalusulingam93/vegam/releases/latest/download/Vegam-Windows-Setup.exe)
+[![Download for Mac (M1 or newer)](https://img.shields.io/badge/Download-Mac_(M1_or_newer)-424242?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/kalusulingam93/vegam/releases/latest/download/Vegam-Mac-arm64.dmg)
+
+Older computers: see [all downloads](#1-download).
+
 Free, open-source file sharing between Android, Windows and Mac over local Wi-Fi or a hotspot. No internet, no
 account and no server: files go straight from one device to the other, encrypted. The first time two devices meet, both
 people compare a 6-digit code.
