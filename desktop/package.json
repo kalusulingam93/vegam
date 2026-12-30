@@ -11,6 +11,7 @@
     "ui": "node -e \"require('fs').cpSync('../ui','ui',{recursive:true})\"",
     "start": "npm run ui && electron .",
     "win": "npm run ui && electron-builder --win nsis --x64 --publish never",
+    "win32": "npm run ui && electron-builder --config win32.js --win nsis --ia32 --publish never",
     "mac": "npm run ui && electron-builder --mac dmg --arm64 --x64 --publish never"
   },
   "build": {

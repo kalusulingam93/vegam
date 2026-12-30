@@ -1,6 +1,6 @@
 # Build and sign
 
-Every push to `main` builds the Android and Mac apps as a check, unless the commit message has `[skip ci]`.
+Every push to `main` builds the apps as a check, unless the commit message has `[skip ci]`.
 To publish, use **Actions > Build Vegam > Run workflow**: it builds everything and makes a release. The download links in the
 README always open the newest release. Before publishing a new version, put its signed Android app in `app/` or set `VEGAM_KEY`.
 
@@ -26,6 +26,7 @@ cd desktop
 npm ci
 npm start        # try it
 npm run win      # installer, on Windows
+npm run win32    # installer for 32-bit Windows
 npm run mac      # disk images, on a Mac
 ```
 

@@ -66,8 +66,7 @@ jobs:
         with: { name: "phone-${{ matrix.api }}", path: shot/*.png, if-no-files-found: ignore }
 
   windows:
-    # Only when started by hand from the Actions tab, to save build minutes.
-    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.phone_only }}
+    if: ${{ !inputs.phone_only }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -82,11 +81,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run win
       - name: Build the 32-bit installer
-        # Electron 43 is the last version made for 32-bit Windows.
         working-directory: desktop
-        run: |
-          npx electron-builder --win nsis --ia32 --publish never -c.electronVersion=43.10.1 -c.win.artifactName=Vegam-Windows-32bit-Setup.exe -c.directories.output=dist32
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        run: npm run win32
       - name: Install it and look at it (information only)
         continue-on-error: true
         timeout-minutes: 4
