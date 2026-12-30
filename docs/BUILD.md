@@ -1,7 +1,10 @@
 # Build and sign
 
-Every push to `main` builds the Android and Mac apps and publishes them as a release, unless the commit message has
-`[skip ci]`. The Windows installer is built only when started by hand: **Actions > Build Vegam > Run workflow**.
+Every push to `main` builds the Android and Mac apps as a check, unless the commit message has `[skip ci]`.
+To publish, use **Actions > Build Vegam > Run workflow**: it builds everything and makes a release. The download links in the
+README always open the newest release. Before publishing a new version, put its signed Android app in `app/` or set `VEGAM_KEY`.
+
+The 32-bit Windows installer uses Electron 43, the last version made for 32-bit Windows.
 
 ## Tests
 

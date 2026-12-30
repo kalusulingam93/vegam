@@ -81,6 +81,12 @@ jobs:
           npm ci
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run win
+      - name: Build the 32-bit installer
+        # Electron 43 is the last version made for 32-bit Windows.
+        working-directory: desktop
+        run: |
+          npx electron-builder --win nsis --ia32 --publish never -c.electronVersion=43.10.1 -c.win.artifactName=Vegam-Windows-32bit-Setup.exe -c.directories.output=dist32
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Install it and look at it (information only)
         continue-on-error: true
         timeout-minutes: 4
@@ -101,8 +107,29 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with: { name: shot, path: shot/*.png, if-no-files-found: ignore }
+      - name: The 32-bit app installs, starts and listens
+        timeout-minutes: 4
+        run: |
+          Stop-Process -Name Vegam -Force -ErrorAction SilentlyContinue
+          Start-Sleep 3
+          New-NetFirewallRule -DisplayName Vegam32 -Direction Inbound -Action Allow -Protocol TCP -LocalPort 47801 | Out-Null
+          Start-Process desktop\dist32\Vegam-Windows-32bit-Setup.exe -ArgumentList /S -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Vegam.exe | Select-Object -First 1
+          $b = [IO.File]::ReadAllBytes($exe.FullName)
+          $machine = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 60) + 4)
+          if ($machine -ne 0x14c) { throw "not a 32-bit program: $machine" }
+          Start-Process $exe.FullName
+          Start-Sleep 20
+          $n = (Get-NetTCPConnection -LocalPort 47801 -State Listen -ErrorAction SilentlyContinue).Count
+          "32-bit version: $($exe.VersionInfo.ProductVersion) listening: $n"
+          if (-not $n) { throw 'the 32-bit app did not start' }
       - uses: actions/upload-artifact@v6
-        with: { name: windows, path: desktop/dist/*.exe, if-no-files-found: error }
+        with:
+          name: windows
+          path: |
+            desktop/dist/*.exe
+            desktop/dist32/*.exe
+          if-no-files-found: error
 
   mac:
     if: ${{ !inputs.phone_only }}
@@ -123,14 +150,29 @@ jobs:
         with: { name: mac, path: desktop/dist/*.dmg, if-no-files-found: error }
 
   release:
-    needs: [android, phone, windows, mac]
-    # Publish whatever was built, even if one system failed.
-    if: ${{ !cancelled() && (needs.android.result == 'success' || needs.windows.result == 'success' || needs.mac.result == 'success') }}
+    # Only after a full build started by hand, so that the newest release always has every file.
+    needs: [android, windows, mac]
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.phone_only }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
-        with: { path: files, merge-multiple: true }
+        with: { pattern: '{android,windows,mac}', path: files, merge-multiple: true }
+      - name: Use the signed Android app
+        # Without VEGAM_KEY the build has only a test key. Publish the signed app kept in app/ instead, if it is this version.
+        run: |
+          if [ ! -f files/Vegam-Android.apk ]; then
+            aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -1)
+            version() { "$aapt" dump badging "$1" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p"; }
+            signed=$(version app/Vegam-Android.apk); built=$(version files/Vegam-Android-testkey.apk)
+            [ -n "$signed" ] && [ "$signed" = "$built" ] || { echo "app/Vegam-Android.apk is $signed, the build is $built"; exit 1; }
+            cp app/Vegam-Android.apk files/
+          fi
+          rm -f files/Vegam-Android-testkey.apk
+          for f in Vegam-Android.apk Vegam-Windows-Setup.exe Vegam-Windows-32bit-Setup.exe Vegam-Mac-arm64.dmg Vegam-Mac-x64.dmg; do ls -l "files/$f"; done
       - name: Publish downloads
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-${{ github.run_number }}" files/* --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Vegam ${{ github.run_number }}" --notes "Android - .apk, Windows - .exe, Mac (M1 or newer) - arm64.dmg, older Intel Mac - x64.dmg"
+        run: |
+          version=$(node -p "require('./desktop/package.json').version")
+          gh release create "build-${{ github.run_number }}" files/* --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Vegam $version" --notes "Android: Vegam-Android.apk. Windows: Vegam-Windows-Setup.exe, or Vegam-Windows-32bit-Setup.exe for old 32-bit computers. Mac: arm64 for M1 or newer, x64 for older Intel."

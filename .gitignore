@@ -1,5 +1,6 @@
 node_modules/
 desktop/dist/
+desktop/dist32/
 desktop/ui/
 android/.gradle/
 android/**/build/
