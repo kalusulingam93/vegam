@@ -1,19 +1,28 @@
 # Vegam
 
-Android, Mac, Windows naduvula local Wi-Fi illa hotspot-la fast-a file anuppura app. Internet thevai illa.
+**வேகம்:** Android, Windows, Mac சாதனங்களுக்கு இடையே Wi-Fi அல்லது hotspot மூலம் கோப்புகளை அனுப்பும் இலவச, திறந்த மூல செயலி.
+இணையம் தேவையில்லை. கணக்கு தேவையில்லை. கோப்புகள் வேறு எந்த server-க்கும் செல்லாது.
 
-## 1. Download
+Free, open-source file sharing between Android, Windows and Mac over local Wi-Fi or a hotspot. No internet, no
+account and no server: files go straight from one device to the other, encrypted. The first time two devices meet, both
+people compare a 6-digit code. The app is in English; this guide is in Tamil written with English letters.
 
-**Ippo irukkura version: 1.5.0**
+> **Beta.** It uses standard encryption but has not had an independent security review. Report problems in
+> [Issues](https://github.com/kalusulingam93/vegam/issues), in Tamil or English.
+> இது சோதனைப் பதிப்பு. பிழை இருந்தால் Issues பக்கத்தில் தமிழிலேயே எழுதலாம்.
 
-| Device | Enga |
+## 1. Download / பதிவிறக்கம்
+
+**Version 1.5.0**
+
+| Device | File |
 |---|---|
-| Android | [`app/Vegam-Android.apk`](app/Vegam-Android.apk) (permanent key-la sign pannadhu) |
-| Windows, Mac | [Releases > build-20](../../releases/tag/build-20) |
+| Android 10+ | [Vegam-Android.apk](https://github.com/kalusulingam93/vegam/raw/main/app/Vegam-Android.apk) |
+| Windows 10/11 | [Vegam-Windows-Setup.exe](https://github.com/kalusulingam93/vegam/releases/download/build-20/Vegam-Windows-Setup.exe) |
+| Mac, M1 or newer | [Vegam-Mac-arm64.dmg](https://github.com/kalusulingam93/vegam/releases/download/build-20/Vegam-Mac-arm64.dmg) |
+| Mac, older Intel | [Vegam-Mac-x64.dmg](https://github.com/kalusulingam93/vegam/releases/download/build-20/Vegam-Mac-x64.dmg) |
 
-Release-la irukkura `Vegam-Android-testkey.apk`-a install pannaadheenga. Code maarumbodhu ellaam GitHub thaanaave Android, Mac app-a build pannum.
-
-Windows installer venum-na: **Actions > Build Vegam > Run workflow**.
+Releases-la irukkura `Vegam-Android-testkey.apk`-a install pannaadheenga; mela irukkura Android link-a use pannunga.
 
 ## 2. Install
 
@@ -24,14 +33,12 @@ Windows installer venum-na: **Actions > Build Vegam > Run workflow**.
 | Mac M1 illa pudhusu | `Vegam-Mac-arm64.dmg` | App-a Applications-ku drag panni open pannunga. Block aana System Settings > Privacy & Security > **Open Anyway** |
 | Pazhaya Intel Mac | `Vegam-Mac-x64.dmg` | Mela maadhiri |
 
-Neenga build panna file-ku mattum indha warning-a thaandunga.
+Windows, Mac file-la innum paid signature illa, adhanaala dhaan warning varudhu. Mela irukkura link-la irundhu download panna file-ku mattum adha thaandunga.
 
 **Mukkiyam:**
 - **Windows firewall** kekkumbodhu **Private, Public rendaiyum** allow pannunga. Illana Windows-ku file vara mudiyaadhu.
 - **Mac** "find devices on your local network" kekkumbodhu **Allow** kudunga.
 - **Android:** 1.2 illa adhukku munnaadi version irundha, adha oru thadavai uninstall pannittu 1.3 podunga. 1.3-la irundhu pudhu version nera mela install aagum. Vaangina files Download-laye irukkum.
-
-**Signing key (oru thadavai):** GitHub repository > Settings > Secrets and variables > Actions > New repository secret. Name `VEGAM_KEY`, value-la `Vegam-signing-key.txt` file-la irukkuradha full-a paste pannunga. Illana GitHub build pannura APK `Vegam-Android-testkey.apk` nu varum; adhu permanent key illa, install panna vendaam.
 
 ## 3. Use
 
@@ -69,4 +76,12 @@ Neenga build panna file-ku mattum indha warning-a thaandunga.
 
 ## Developers
 
+Build steps and signing are in [docs/BUILD.md](docs/BUILD.md). Changes are welcome: open an issue first for anything
+large, and run the tests listed there before a pull request.
+
 `desktop/engine.js` and `android/.../core/` implement the same protocol: UDP 47800 discovery, TCP 47801 transfer, P-256 ECDH with a commit-then-reveal 6-digit code, AES-256-GCM frames. The hotspot is a Wi-Fi Direct group (`Net.java`); `desktop/wifi.js` joins it. The network name is derived from the code. `ui/qr.js` is qrcode-generator (MIT), QR reading uses ZXing (Apache 2.0). After both people confirm the code once, each side keeps a shared key and proves it on every later connection. Icons are generated from `brand/icon.svg` by `tools/icon.py`. It uses standard primitives but has not had an independent security review.
+
+## License
+
+[MIT](LICENSE). Included work by others: qrcode-generator (MIT), ZXing (Apache 2.0) and the fonts in `ui/fonts` (SIL Open
+Font License, see `ui/fonts/OFL.txt`).
