@@ -16,10 +16,16 @@ people compare a 6-digit code.
 
 | Device | File |
 |---|---|
-| Android 10 or later | [Vegam-Android.apk](https://github.com/kalusulingam93/vegam/raw/main/app/Vegam-Android.apk) |
-| Windows 10 or 11 | [Vegam-Windows-Setup.exe](https://github.com/kalusulingam93/vegam/releases/download/build-20/Vegam-Windows-Setup.exe) |
-| Mac, M1 or newer | [Vegam-Mac-arm64.dmg](https://github.com/kalusulingam93/vegam/releases/download/build-20/Vegam-Mac-arm64.dmg) |
-| Mac, older Intel | [Vegam-Mac-x64.dmg](https://github.com/kalusulingam93/vegam/releases/download/build-20/Vegam-Mac-x64.dmg) |
+| Android 10 or later | [Vegam-Android.apk](https://github.com/kalusulingam93/vegam/releases/latest/download/Vegam-Android.apk) |
+| Windows 10 or 11, 64-bit (most computers) | [Vegam-Windows-Setup.exe](https://github.com/kalusulingam93/vegam/releases/latest/download/Vegam-Windows-Setup.exe) |
+| Windows 10, 32-bit (old computers) | [Vegam-Windows-32bit-Setup.exe](https://github.com/kalusulingam93/vegam/releases/latest/download/Vegam-Windows-32bit-Setup.exe) |
+| Mac, M1 or newer | [Vegam-Mac-arm64.dmg](https://github.com/kalusulingam93/vegam/releases/latest/download/Vegam-Mac-arm64.dmg) |
+| Mac, older Intel | [Vegam-Mac-x64.dmg](https://github.com/kalusulingam93/vegam/releases/latest/download/Vegam-Mac-x64.dmg) |
+
+Not sure which Windows file? Open Settings > System > About and look at "System type".
+
+The 32-bit file uses Electron 43, the last version made for 32-bit Windows, so it will stop getting security updates. It has
+been checked on a 64-bit computer, not yet on a real 32-bit one.
 
 Do not install `Vegam-Android-testkey.apk` from older releases. Use the Android link above.
 
