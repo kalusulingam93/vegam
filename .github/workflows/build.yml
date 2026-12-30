@@ -157,6 +157,8 @@ jobs:
       - name: Use the signed Android app
         # Without VEGAM_KEY the build has only a test key. Publish the signed app kept in app/ instead, if it is this version.
         run: |
+          find files -mindepth 2 -type f -exec mv {} files/ \;
+          find files -mindepth 1 -type d -empty -delete
           if [ ! -f files/Vegam-Android.apk ]; then
             aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -1)
             version() { "$aapt" dump badging "$1" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p"; }
